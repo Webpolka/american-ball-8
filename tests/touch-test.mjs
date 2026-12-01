@@ -378,10 +378,10 @@ up('left', 2);
     html.includes('id="joy-left"') && html.includes('id="joy-right"') && html.includes('joy-veil'));
   check('L2 регуляторы показываются только на сенсорных устройствах',
     /@media \(any-pointer: coarse\)/.test(css));
-  check('L3 сдвинуты от краёв на ~полсантиметра (26px) симметрично с safe-area',
-    css.includes('left:  calc(26px + env(safe-area-inset-left')
-    && css.includes('right: calc(26px + env(safe-area-inset-right')
-    && 26 > 13); // ручка (13px) не выйдет за экран при отклонении
+  check('L3 сдвинуты от краёв на 44px (вне зоны системных жестов яркости/громкости) с safe-area',
+    css.includes('left:  calc(44px + env(safe-area-inset-left')
+    && css.includes('right: calc(44px + env(safe-area-inset-right')
+    && 44 > 13); // ручка (13px) не выйдет за экран при отклонении
   check('L4 шкала силы: градиент зелёный→жёлтый→красный',
     /linear-gradient\(0deg,\s*#37d067[^]*#ffd24d[^]*#ff5d5d[^)]*\)/.test(css));
   check('L5 портретный оверлей «поверните устройство» сохранён',

@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 #
 # billiard-deploy.sh — деплой American 8-Ball (github.com/Webpolka/american-ball-8)
-# на VPS с Debian/Ubuntu + nginx (с другими сайтами) + pm2 + certbot.
+# на VPS с Debian/Ubuntu + nginx (с другими сайтами) + systemd/pm2 + certbot.
 #
 # Команды:
 #   sudo bash billiard-deploy.sh setup    полный первичный деплой
 #   sudo bash billiard-deploy.sh update   обновление до свежей версии с GitHub
 #   sudo bash billiard-deploy.sh ssl      выпустить Let's Encrypt сертификат
 #                                        (если DNS подвязали уже после setup)
-#   sudo bash billiard-deploy.sh status   показать состояние (pm2/health/nginx/cert)
+#   sudo bash billiard-deploy.sh status   показать состояние (сервис/health/nginx/cert)
 #
 # Переменные окружения (необязательно):
 #   PATCH_CLIENT=0    не зашивать wss://-адрес в клиент (по умолчанию зашивается)
 #   APP_PORT=8181     свой порт Node-сервера (по умолчанию 8081; если занят —
 #                     скрипт сам возьмёт ближайший свободный)
-#   RUN_USER=ivan     пользователь, под которым крутится pm2-процесс
+#   RUN_USER=ivan     пользователь, от которого работает игровой сервер
 #                     (по умолчанию — тот, кто вызвал sudo)
 #
 set -euo pipefail
@@ -52,7 +52,7 @@ WEB_DIR="/var/www/$DOMAIN"
 NGINX_CONF_NAME="$DOMAIN.conf"
 SERVICE_UNIT="american-8-ball.service"
 
-# Выполнить команду от пользователя pm2 (login shell -> виден nvm и его pm2/node).
+# Выполнить команду от пользователя RUN_USER (login shell -> виден nvm и его pm2/node).
 as_user() {
   if [ "$(id -un)" = "$RUN_USER" ]; then
     bash -lc "$1"
@@ -167,11 +167,12 @@ EOF
   log "Сгенерирован js/config.js: serverUrl = $WSS_URL"
 }
 
-# Статика клиента -> /var/www/<домен> (без server/, tests/, docs/).
+# Статика клиента -> /var/www/<домен> (без server/ и tests/).
 sync_web() {
   mkdir -p "$WEB_DIR"
   rsync -a --delete --chmod=Du=rwx,Do=rx,Fu=rw,Fo=r \
-    "$SRC_DIR/index.html" "$SRC_DIR/js" "$SRC_DIR/css" "$SRC_DIR/assets" \
+    "$SRC_DIR/index.html" "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" \
+    "$SRC_DIR/js" "$SRC_DIR/css" "$SRC_DIR/assets" \
     "$WEB_DIR/"
   log "Статика клиента синхронизирована: $WEB_DIR"
 }
@@ -242,6 +243,13 @@ server {
     # статика игрового клиента
     location / {
         try_files \$uri \$uri/ =404;
+    }
+
+    # PWA: MIME для манифеста (в базовых mime.types nginx его нет).
+    # types{} здесь пуст — только для этого location, глобальные не трогаем.
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
     }
 
     # WebSocket -> Node (pm2: $APP_NAME)

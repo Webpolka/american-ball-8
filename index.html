@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <title>American 8-Ball</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#080e20">
+  <link rel="icon" type="image/png" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -77,6 +81,10 @@
         <button class="btn menu-btn" data-action="mode-practice">PRACTICE<span class="btn-sub">Свободная и тренировка по правилам</span></button>
         <button class="btn menu-btn" data-action="mode-vs">VS COMPUTER<span class="btn-sub">Партия против компьютера</span></button>
         <button class="btn menu-btn" data-action="mode-online">ONLINE MULTIPLAYER<span class="btn-sub">Игра по сети</span></button>
+        <!-- Кнопка установки PWA: показывается только на сенсорных устройствах
+             при событии beforeinstallprompt (управляет js/pwa.js, без data-action —
+             ui.js её не обрабатывает) -->
+        <button class="btn menu-btn hidden" id="btn-install">УСТАНОВИТЬ<span class="btn-sub">Полноэкранный режим без браузера</span></button>
         <button class="btn menu-btn" data-action="settings">НАСТРОЙКИ</button>
         <button class="btn menu-btn" data-action="about">ОБ ИГРЕ</button>
       </nav>
@@ -234,6 +242,7 @@
   </div>
 
   <script src="js/config.js"></script>
+  <script src="js/pwa.js"></script>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
