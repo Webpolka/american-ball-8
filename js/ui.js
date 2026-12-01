@@ -92,6 +92,25 @@ export const UI = {
     });
   },
 
+  /** Полноэкранный режим (кнопка ⛶ в HUD). Вход сопровождаем локом
+   *  landscape — на Android это убирает адресную строку и не даёт игре
+   *  свернуться в портрет; на iOS lock не поддерживается — там остаётся
+   *  подсказка «поверните устройство». */
+  async toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    } catch { /* жест не подошёл или API нет — молча */ }
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        await screen.orientation.lock('landscape');
+      }
+    } catch { /* iOS и некоторые браузеры: лок не поддерживается */ }
+  },
+
   /** Все кнопки размечены data-action в index.html. */
   bindActions() {
     document.querySelectorAll('[data-action]').forEach((btn) => {
@@ -119,6 +138,7 @@ export const UI = {
       case 'pause':         g.pause(); break;
       case 'resume':        g.setState(STATE.PLAY); break;
       case 'restart':       g.restartLevel(); break;
+      case 'fullscreen':    this.toggleFullscreen(); break;
       // онлайн
       case 'online-create':
         if (g.net?.roomId) break; // уже в комнате — создание заблокировано

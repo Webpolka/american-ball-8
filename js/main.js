@@ -42,17 +42,36 @@ Audio.init(Storage.settings);
 const practice = new PracticeGame();                    // Free Practice
 const practiceRules = new RulesPracticeGame();          // Rules Practice
 const vs = new VsComputerGame({ difficulty: Storage.settings.difficulty });
-// URL сервера для онлайн-режима: ?server=ws://host:port/ws в адресе
-// страницы (сохранение в localStorage не нужно — адрес задаёт запускающий)
+// URL сервера для онлайн-режима. Приоритет:
+//   1) ?server=ws://host:port/ws в адресе страницы
+//   2) window.APP_CONFIG.serverUrl — js/config.js, зашивается при деплое из .env
+//   3) null — онлайн недоступен (клиент покажет подсказку)
 let onlineUrl = null;
 try {
   const q = new URLSearchParams(window.location.search).get('server');
   if (typeof q === 'string' && /^wss?:\/\//.test(q)) onlineUrl = q;
 } catch { /* не браузерное окружение — null */ }
+if (onlineUrl === null && typeof window !== 'undefined'
+    && window.APP_CONFIG && typeof window.APP_CONFIG.serverUrl === 'string') {
+  onlineUrl = window.APP_CONFIG.serverUrl;
+}
 const online = new OnlineGame({ url: onlineUrl });
 let activeGame = practice;
 
 UI.init(practice, Storage, Audio);
+
+// Мобильные устройства: по первому касанию (это «жест пользователя», без
+// которого браузеры не дают fullscreen) разворачиваем игру на весь экран
+// и блокируем landscape — стол занимает весь экран и не сжимается в портрете.
+// iOS lock не поддерживает — там работает подсказка «поверните устройство».
+try {
+  const isTouchDevice = ('ontouchstart' in window)
+    || (navigator.maxTouchPoints || 0) > 0;
+  if (isTouchDevice && !window.matchMedia('(display-mode: fullscreen)').matches) {
+    const enterImmersive = () => { UI.toggleFullscreen(); };
+    window.addEventListener('pointerdown', enterImmersive, { once: true, capture: true });
+  }
+} catch { /* не браузерное окружение */ }
 UI.onModeSwitch = (mode) => {
   // PRACTICE — только открыть выбор варианта (Free / Rules)
   if (mode === MODES.PRACTICE) {

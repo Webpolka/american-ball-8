@@ -24,11 +24,6 @@ REPO_URL="https://github.com/Webpolka/american-ball-8"
 REPO_BRANCH="main"
 APP_NAME="american-8-ball"
 SRC_DIR="/opt/american-8-ball"
-WEB_DIR="/var/www/$DOMAIN"
-NGINX_CONF_NAME="$DOMAIN.conf"
-WSS_URL="wss://$DOMAIN/ws"
-PATCH_CLIENT="${PATCH_CLIENT:-1}"
-PORT="${APP_PORT:-8081}"
 STATE_FILE="$SRC_DIR/.deploy-state"
 RUN_USER="${RUN_USER:-${SUDO_USER:-$(id -un)}}"
 PM2_BIN=""
@@ -36,6 +31,25 @@ PM2_BIN=""
 log()  { printf '\033[1;32m[деплой]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[внимание]\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m[ошибка]\033[0m %s\n' "$*" >&2; exit 1; }
+
+# .env лежит рядом со скриптом (в репозитории) или в SRC_DIR (на сервере).
+# Переменные из окружения имеют приоритет над .env.
+for _env_file in "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.env" "$SRC_DIR/.env"; do
+  if [ -f "$_env_file" ]; then
+    # shellcheck disable=SC1090
+    set -a; . "$_env_file"; set +a
+    log "Читаю конфиг: $_env_file"
+  fi
+done
+unset _env_file
+
+# Значения по умолчанию — если нет ни .env, ни переменных окружения
+DOMAIN="${DOMAIN:-blogeru.de5.net}"
+WSS_URL="${WSS_URL:-wss://$DOMAIN/ws}"
+PATCH_CLIENT="${PATCH_CLIENT:-1}"
+PORT="${APP_PORT:-8081}"
+WEB_DIR="/var/www/$DOMAIN"
+NGINX_CONF_NAME="$DOMAIN.conf"
 
 # Выполнить команду от пользователя pm2 (login shell -> виден nvm и его pm2/node).
 as_user() {
@@ -108,25 +122,24 @@ update_code() {
   fi
 }
 
-# Зашить адрес WSS-сервера в клиент, чтобы игра работала
-# просто по https://blogeru.de5.net/ без параметра ?server=.
+# Зашить адрес WSS-сервера в клиент: перегенерировать js/config.js,
+# чтобы игра работала просто по https://<домен>/ без параметра ?server=.
+# Раньше патчили sed'ом js/main.js — ломалось при каждом update из GitHub.
 patch_client() {
   if [ "$PATCH_CLIENT" != "1" ]; then
-    log "Патч клиента отключён (PATCH_CLIENT=0)"
+    log "Генерация js/config.js отключена (PATCH_CLIENT=0)"
     return
   fi
-  local f="$SRC_DIR/js/main.js"
-  if grep -q "let onlineUrl = '$WSS_URL';" "$f"; then
-    log "Адрес сервера уже зашит в клиент: $WSS_URL"
-    return
-  fi
-  if ! grep -q "let onlineUrl = null;" "$f"; then
-    warn "Не нашёл 'let onlineUrl = null;' в js/main.js (репозиторий изменился?)."
-    warn "Игрокам нужно будет пользоваться ссылкой: https://$DOMAIN/?server=$WSS_URL"
-    return
-  fi
-  sed -i "s|let onlineUrl = null;|let onlineUrl = '$WSS_URL';|" "$f"
-  log "Зашил адрес сервера в клиент: $WSS_URL (js/main.js)"
+  cat > "$SRC_DIR/js/config.js" <<EOF
+/**
+ * Сгенерировано billiard-deploy.sh из .env — НЕ редактировать вручную:
+ * перезапишется при следующем setup/update.
+ */
+window.APP_CONFIG = {
+  serverUrl: '$WSS_URL',
+};
+EOF
+  log "Сгенерирован js/config.js: serverUrl = $WSS_URL"
 }
 
 # Статика клиента -> /var/www/<домен> (без server/, tests/, docs/).

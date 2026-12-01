@@ -1,0 +1,10 @@
+# Секреты и локальный конфиг прода (шаблон: .env.example)
+.env
+
+# Node / npm
+node_modules/
+npm-debug.log*
+
+# Служебное
+.DS_Store
+*.log
