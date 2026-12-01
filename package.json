@@ -1,0 +1,10 @@
+{
+  "name": "american-8-ball",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "American 8-Ball v2 — HTML5/Canvas2D пул по правилам WPA: Practice, Vs Computer, Online",
+  "scripts": {
+    "server": "node server/main.js"
+  }
+}

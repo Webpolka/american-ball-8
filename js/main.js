@@ -1,0 +1,245 @@
+/**
+ * main.js — точка входа American 8-Ball (v2): инициализация модулей,
+ * три игровых режима, игровой цикл.
+ *
+ * Режимы:
+ *   practice        — Free Practice, свободная тренировка (js/practice.js);
+ *   practice-rules  — Rules Practice, тренировка по правилам
+ *                     (js/practice-rules.js);
+ *   vs              — человек против компьютера (js/vs/computer.js +
+ *                     js/bot/bot.js; сложность easy/medium/hard);
+ *   online          — онлайн-мультиплеер (js/net/*, архитектура под
+ *                     авторитетный WebSocket-сервер; без сервера — честный
+ *                     экран недоступности).
+ */
+
+import { Renderer } from './renderer.js';
+import { Input } from './input.js';
+import { UI } from './ui.js';
+import { Storage } from './storage.js';
+import { Audio } from './audio.js';
+import { STATE, MODES } from './states.js';
+import { PracticeGame } from './practice.js';
+import { RulesPracticeGame } from './practice-rules.js';
+import { VsComputerGame } from './vs/computer.js';
+import { OnlineGame } from './net/online.js';
+
+const canvas = document.getElementById('game-canvas');
+if (!canvas) {
+  // без канваса игра невозможна — честное сообщение вместо белого экрана
+  document.addEventListener('DOMContentLoaded', () => {
+    document.body.innerHTML = '<p style="color:#fff;font:16px sans-serif;padding:2em">'
+      + 'Ошибка: не найден #game-canvas — index.html повреждён.</p>';
+  });
+  throw new Error('game-canvas не найден');
+}
+
+Storage.init();
+Renderer.init(canvas);
+Audio.init(Storage.settings);
+
+// Четыре режима; ввод и рендер работают с активным.
+const practice = new PracticeGame();                    // Free Practice
+const practiceRules = new RulesPracticeGame();          // Rules Practice
+const vs = new VsComputerGame({ difficulty: Storage.settings.difficulty });
+// URL сервера для онлайн-режима: ?server=ws://host:port/ws в адресе
+// страницы (сохранение в localStorage не нужно — адрес задаёт запускающий)
+let onlineUrl = null;
+try {
+  const q = new URLSearchParams(window.location.search).get('server');
+  if (typeof q === 'string' && /^wss?:\/\//.test(q)) onlineUrl = q;
+} catch { /* не браузерное окружение — null */ }
+const online = new OnlineGame({ url: onlineUrl });
+let activeGame = practice;
+
+UI.init(practice, Storage, Audio);
+UI.onModeSwitch = (mode) => {
+  // PRACTICE — только открыть выбор варианта (Free / Rules)
+  if (mode === MODES.PRACTICE) {
+    activeGame.setState(STATE.PRACTICE_SELECT);
+    return;
+  }
+  // VS — всегда сначала экран сложности (партия стартует выбором сложности)
+  if (mode === MODES.VS) {
+    activeGame.setState(STATE.DIFFICULTY);
+    return;
+  }
+  const target = mode === MODES.PRACTICE_FREE ? practice
+    : mode === MODES.PRACTICE_RULES ? practiceRules
+    : mode === MODES.VS ? vs
+    : mode === MODES.ONLINE ? online
+    : null; // null — возврат в главное меню
+  // (PRACTICE обработан выше — это выбор варианта, а не режим)
+  if (target === null) {
+    // уход из онлайн-режима в меню закрывает соединение: иначе сокет
+    // остаётся открытым, а входящие сообщения меняют скрытую партию
+    if (activeGame === online) online.leave();
+    activeGame.setState(STATE.MENU);
+    return;
+  }
+  // переключение на другой режим тоже закрывает онлайн-соединение
+  if (activeGame === online && target !== online) online.leave();
+  if (target === activeGame) {
+    // Повторный выбор того же режима из меню: войти/возобновить в нём.
+    if (mode === MODES.ONLINE) target.setState(STATE.ONLINE);
+    else if (target.state !== 'play') target.startMatch();
+    return;
+  }
+  activeGame = target;
+  UI.game = activeGame;
+  activeGame.onStateChange = (s) => UI.onState(s);
+  if (target === online) {
+    online.onLobbyChange = (l) => UI.renderLobby(l);
+    // сетевые уведомления (соперник покинул комнату) — тост поверх игры
+    online.onNotice = (t) => UI.showToast(t, 3000);
+    // предложение реванша — блок в окне завершения партии
+    online.onRematch = (offer) => UI.renderRematch(offer);
+  }
+  if (mode === MODES.ONLINE) {
+    // Экран онлайн-режима; партия начинается только по команде сервера
+    // (match:start) — локального старта нет.
+    activeGame.setState(STATE.ONLINE);
+  } else {
+    activeGame.startMatch(); // практики и vs стартуют немедленно
+  }
+};
+
+// Выбор сложности перед партией Vs Computer (сохраняется в настройках).
+UI.onDifficultySelect = (difficulty) => {
+  Storage.settings.difficulty = difficulty;
+  Storage.saveSettings();
+  vs.difficulty = difficulty;
+  if (activeGame === vs) {
+    vs.startMatch(); // повторный вход: новая партия с новой сложностью
+    return;
+  }
+  activeGame = vs;
+  UI.game = vs;
+  vs.onStateChange = (s) => UI.onState(s);
+  vs.startMatch();
+};
+
+// разблокировка AudioContext после первого жеста (автоплей-политика браузеров)
+const unlockAudio = () => Audio.unlock();
+window.addEventListener('pointerdown', unlockAudio);
+window.addEventListener('keydown', unlockAudio);
+
+Input.init(canvas, {
+  onPause: () => {
+    if (activeGame.state === 'play' || activeGame.state === 'pause') activeGame.pause();
+  },
+  chargeStart: () => activeGame.beginCharge(Input.mouse.x, Input.mouse.y), // тач-джойстик силы
+  chargeEnd: () => activeGame.releaseCharge(),
+  chargeCancel: () => activeGame.cancelCharge(),
+  // десктопная мышь: клик — Call Shot, drag — натяжка
+  pressStart: () => activeGame.beginPress(Input.mouse.x, Input.mouse.y),
+  pressDrag: () => activeGame.beginDragCharge(),
+  chargeClick: () => activeGame.callClick(Input.mouse.x, Input.mouse.y),
+  setPower: (p) => activeGame.setPower(p),
+  aimAt: (x, y) => activeGame.aimAt(x, y),
+  shoot: () => activeGame.shoot(activeGame.aim.power),
+  restart: () => {
+    if (activeGame.state === 'play' || activeGame.state === 'pause') activeGame.restartLevel();
+  },
+});
+
+// Виртуальные сенсорные джойстики (работают только на тач-устройствах)
+Input.initJoysticks();
+// размещение битка касанием в American 8-Ball (все режимы с ball in hand)
+for (const g of [practice, practiceRules, vs, online]) g.init(canvas, Input);
+
+// Масштабирование под окно: canvas занимает весь экран, игровая сцена
+// центрируется с сохранением пропорций (фон — на весь экран). Под панелью
+// HUD (сверху) и панелью подсказок (снизу) резервируется место — стол
+// полностью помещается между ними, без перекрытий.
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = window.innerWidth;
+  const ch = window.innerHeight;
+  canvas.width = Math.round(cw * dpr);
+  canvas.height = Math.round(ch * dpr);
+  let topInset = 0;
+  let bottomInset = 0;
+  const hud = document.getElementById('hud');
+  const hudPanel = document.getElementById('hud-panel');
+  if (hud && hudPanel && !hud.classList.contains('hidden')) {
+    topInset = Math.ceil(hudPanel.getBoundingClientRect().bottom) + 6; // + зазор
+  }
+  const hint = document.getElementById('controls-hint');
+  if (hint) {
+    const r = hint.getBoundingClientRect();
+    if (r.height > 0) bottomInset = Math.ceil(ch - r.top) + 6; // + зазор
+  }
+  Renderer.resize(cw, ch, topInset, bottomInset);
+  Input.view = Renderer.view; // точный пересчёт координат мыши/касаний
+  Renderer.invalidate(); // фон зависит от размера окна
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Игровой цикл: физика на фиксированном шаге внутри game.update.
+let last = performance.now();
+let frameFailed = false;
+function frame(now) {
+  // одна ошибка кадра не должна «вешать» игру бесконечным спамом в консоль:
+  // кадр пропускается, ошибка логируется один раз
+  if (frameFailed) { requestAnimationFrame(frame); return; }
+  try {
+    tick(now);
+  } catch (e) {
+    frameFailed = true;
+    console.error('[American 8-Ball] Ошибка игрового кадра:', e);
+  }
+  requestAnimationFrame(frame);
+}
+
+function tick(now) {
+  const dt = Math.min((now - last) / 1000, 0.1); // защита от вкладки в фоне
+  last = now;
+
+  activeGame.update(dt, Input);
+  Input.updateJoystickDOM('left');
+  Input.updateJoystickDOM('right');
+
+  // события физики → звук + визуальные эффекты
+  if (activeGame.world && activeGame.world.events.length) {
+    for (const ev of activeGame.world.events) {
+      if (ev.type === 'hit-ball') Audio.hitBall(ev.strength);
+      else if (ev.type === 'hit-wall') Audio.hitWall(ev.strength);
+      else if (ev.type === 'hit-lip') Audio.hitLip(ev.strength);
+      else if (ev.type === 'strike') Audio.strike(ev.strength);
+      else if (ev.type === 'pocket') Audio.pocket();
+      Renderer.spawnBurst(ev);
+    }
+    activeGame.world.events.length = 0;
+  }
+
+  Renderer.render(activeGame, Input);
+  if (activeGame.state === 'play') UI.updateHUD();
+
+  // Курсор Ball-in-Hand: собственная SVG-рука (css-классы #game-canvas):
+  // открытая ладонь при наведении/перемещении, сжатый захват при зажатой
+  // кнопке (в т.ч. когда биток ещё не подтверждён на недопустимой позиции).
+  // Точка хвата курсора совпадает с центром битка. В обычном прицеливании
+  // курсор не трогаем; на сенсорных экранах класса не будет (mouse.inside
+  // не выставляется касаниями).
+  {
+    const placingHover = activeGame.placing && Input.mouse.inside;
+    const want = !placingHover ? '' : (Input.charging ? 'cue-closed' : 'cue-open');
+    if (canvas._cueCursorClass !== want) {
+      canvas.classList.remove('cue-open', 'cue-closed');
+      if (want) canvas.classList.add(want);
+      canvas._cueCursorClass = want;
+    }
+  }
+}
+requestAnimationFrame(frame);
+
+// QA-хук для автоматических визуальных тестов (tests/*.html)
+window.LBH = {
+  practice, practiceRules, vs, online,
+  get active() { return activeGame; },
+  Renderer, Input, Storage,
+};
+
+console.info('[American 8-Ball] Готово.');

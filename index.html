@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>American 8-Ball</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Просмотр повернуть устройство (только портрет + сенсорный экран) -->
+  <div id="rotate-hint" aria-hidden="true">
+    <div class="rotate-icon"><i></i></div>
+    <p class="rotate-title">Поверните устройство</p>
+    <p class="rotate-sub">American 8-Ball играется в горизонтальной ориентации</p>
+  </div>
+
+  <div id="app">
+    <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+    <!-- Игровой HUD: единая компактная панель по центру -->
+    <div id="hud" class="screen hidden">
+      <div id="hud-panel">
+        <span id="hud-level" class="hud-item">АМЕРИКАНСКАЯ 8-КА</span>
+        <span id="hud-strokes" class="hud-item">Удары: 0</span>
+        <span id="hud-balls" class="hud-item">Ход: Игрок</span>
+        <!-- 8-Ball: постоянные стороны игроков (группа каждого — на своей
+             стороне, при смене хода меняется только подсветка) -->
+        <span id="hud-eb-p0" class="hud-item eb-only hud-eb-player"></span>
+        <!-- Счёт серии (только Online): внутри панели, между сторонами
+             игроков — элемент потока, ничего не перекрывает на любом экране -->
+        <div id="series-score" class="hidden" aria-live="off">
+          <span id="series-me" class="series-chip"></span><span class="series-colon">:</span><span id="series-op" class="series-chip"></span>
+        </div>
+        <span id="hud-eb-p1" class="hud-item eb-only hud-eb-player"></span>
+        <!-- 8-Ball: статус стола, остаток шаров, восьмёрка -->
+        <span id="hud-eb-status" class="hud-item eb-only hidden"></span>
+        <span id="hud-eb-balls" class="eb-only hidden" title="Оставшиеся шары"></span>
+        <span id="hud-eb-eight" class="hud-item eb-only hidden" title="Восьмёрка">8</span>
+        <!-- Временные сообщения (фол, шар в руке) — НЕ в панели: они меняли
+             её ширину. Живут в отдельном тосте над игрой (js/ui.js showToast) -->
+        <div id="power-wrap" title="Сила удара">
+          <div id="power-bar"><div id="power-fill"></div></div>
+          <span id="power-label" class="hud-item">0%</span>
+        </div>
+        <button id="btn-pause" class="btn small" data-action="pause">Пауза</button>
+      </div>
+
+      <!-- Виртуальные регуляторы (только сенсорные устройства, состояние play):
+           левый — круглый джойстик прицела, правый — вертикальный ползунок силы -->
+      <div id="joy-left" class="joystick" aria-hidden="true"><div class="joy-knob"></div></div>
+      <div id="joy-right" class="joystick slider" aria-hidden="true">
+        <div class="joy-track"><div class="joy-veil"></div></div>
+        <div class="joy-knob"></div>
+      </div>
+
+      <!-- Временные игровые сообщения (фол, шар в руке, ушедший соперник):
+           поверх игры, не влияют на компоновку HUD, исчезают сами -->
+      <div id="game-toast" class="hidden" aria-live="polite"></div>
+
+      <!-- Панель подсказок управления (только Desktop) -->
+      <div id="controls-hint" class="controls-hint" aria-hidden="true">
+        <span class="hint-title">УПРАВЛЕНИЕ</span>
+        <span class="hint-item"><i class="ic-mouse"></i>Движение мыши — наведение прицела</span>
+        <span class="hint-item"><i class="ic-mouse lmb"></i>Зажать ЛКМ и оттянуть — сила удара</span>
+        <span class="hint-item"><i class="ic-mouse lmb"></i>Отпустить ЛКМ — выполнить удар</span>
+        <span class="hint-item"><kbd>ПКМ</kbd><span>или</span><kbd>ESC</kbd><span>— отменить</span></span>
+      </div>
+    </div>
+
+    <!-- Главное меню: три режима American 8-Ball -->
+    <div id="screen-menu" class="screen overlay">
+      <h1 class="game-title">AMERICAN <span>8-BALL</span></h1>
+      <p class="subtitle">Классический пул по правилам WPA</p>
+      <nav class="menu">
+        <button class="btn menu-btn" data-action="mode-practice">PRACTICE<span class="btn-sub">Свободная и тренировка по правилам</span></button>
+        <button class="btn menu-btn" data-action="mode-vs">VS COMPUTER<span class="btn-sub">Партия против компьютера</span></button>
+        <button class="btn menu-btn" data-action="mode-online">ONLINE MULTIPLAYER<span class="btn-sub">Игра по сети</span></button>
+        <button class="btn menu-btn" data-action="settings">НАСТРОЙКИ</button>
+        <button class="btn menu-btn" data-action="about">ОБ ИГРЕ</button>
+      </nav>
+    </div>
+
+    <!-- Выбор варианта Practice -->
+    <div id="screen-practice" class="screen overlay hidden">
+      <h2>PRACTICE</h2>
+      <p class="subtitle">Выберите вариант тренировки</p>
+      <nav class="menu">
+        <button class="btn menu-btn" data-action="practice-free">FREE PRACTICE<span class="btn-sub">Свободная игра без правил</span></button>
+        <button class="btn menu-btn" data-action="practice-rules">RULES PRACTICE<span class="btn-sub">Тренировка по правилам: очисти стол и забей восьмёрку</span></button>
+        <button class="btn" data-action="back-to-menu">НАЗАД</button>
+      </nav>
+    </div>
+
+    <!-- Выбор сложности компьютера (перед партией Vs Computer) -->
+    <div id="screen-difficulty" class="screen overlay hidden">
+      <h2>VS COMPUTER</h2>
+      <p class="subtitle">Выберите сложность компьютера</p>
+      <nav class="menu">
+        <button class="btn menu-btn" data-action="diff-easy">EASY<span class="btn-sub">Часто ошибается — для знакомства с игрой</span></button>
+        <button class="btn menu-btn" data-action="diff-medium">MEDIUM<span class="btn-sub">Хорошие удары, иногда ошибается</span></button>
+        <button class="btn menu-btn" data-action="diff-hard">HARD<span class="btn-sub">Точный расчёт и позиционная игра</span></button>
+        <button class="btn" data-action="back-to-menu">НАЗАД</button>
+      </nav>
+    </div>
+
+    <!-- Онлайн-режим: публичное лобби. Вход — только «ВОЙТИ» в строке
+         комнаты; находясь в комнате, игрок видит её подсветку, бейдж
+         «ВЫ В КОМНАТЕ» и зелёную кнопку «ВЫЙТИ» в строке -->
+    <div id="screen-online" class="screen overlay hidden">
+      <h2>ONLINE MULTIPLAYER</h2>
+      <p id="online-status" class="online-status" data-status="offline"></p>
+      <div class="lobby">
+        <input type="text" id="online-search" class="lobby-search" maxlength="4"
+               placeholder="Поиск по коду…" autocomplete="off" spellcheck="false">
+        <div id="online-rooms" class="lobby-list" aria-live="polite"></div>
+        <div class="lobby-nav">
+          <button class="btn small" id="btn-lobby-prev" data-action="lobby-prev">← НАЗАД</button>
+          <span id="lobby-page" class="lobby-page">1 / 1</span>
+          <button class="btn small" id="btn-lobby-next" data-action="lobby-next">ВПЕРЁД →</button>
+        </div>
+      </div>
+      <nav class="menu">
+        <button class="btn small" data-action="back-to-menu">← В МЕНЮ</button>
+        <button class="btn menu-btn" id="btn-online-create" data-action="online-create">СОЗДАТЬ КОМНАТУ</button>
+      </nav>
+    </div>
+
+    <!-- Настройки -->
+    <div id="screen-settings" class="screen overlay hidden">
+      <h2>НАСТРОЙКИ</h2>
+      <div class="settings-form">
+        <label>Громкость
+          <input type="range" id="set-volume" min="0" max="100" value="80">
+        </label>
+        <label>Общий звук
+          <input type="checkbox" id="set-mute" checked>
+        </label>
+        <label>Эффекты
+          <input type="checkbox" id="set-sfx" checked>
+        </label>
+        <label>Громкость эффектов
+          <input type="range" id="set-sfx-volume" min="0" max="100" value="80">
+        </label>
+        <label>Музыка
+          <input type="checkbox" id="set-music" checked>
+        </label>
+        <label>Громкость музыки
+          <input type="range" id="set-music-volume" min="0" max="100" value="20">
+        </label>
+        <label>Качество графики
+          <select id="set-quality">
+            <option value="high">Высокое</option>
+            <option value="medium">Среднее</option>
+            <option value="low">Низкое</option>
+          </select>
+        </label>
+        <label>Помощь прицеливания
+          <select id="set-aim">
+            <option value="full">Полная</option>
+            <option value="line">Только линия</option>
+            <option value="off">Выключена</option>
+          </select>
+        </label>
+      </div>
+      <button class="btn" data-action="back-to-menu">НАЗАД</button>
+    </div>
+
+    <!-- Об игре -->
+    <div id="screen-about" class="screen overlay hidden">
+      <h2>ОБ ИГРЕ</h2>
+      <p class="about-text">
+        American 8-Ball — классический американский пул по правилам WPA.
+        Три режима: свободная игра, партия против компьютера и онлайн-мультиплеер.<br><br>
+        Забейте свою группу (сплошные или полосатые) и завершите партию
+        восьмёркой в объявленную лузу. Неочевидные удары объявляются заранее
+        (Call Shot).<br><br>
+        <b>Мышь:</b> наведите для прицеливания, зажмите ЛКМ и потяните назад
+        для силы удара, отпустите — удар.<br>
+        <b>Клавиатура:</b> ←/→ — прицел, ↑/↓ — сила, Space — удар,
+        R — новая расстановка, Esc — пауза.
+      </p>
+      <button class="btn" data-action="back-to-menu">НАЗАД</button>
+    </div>
+
+    <!-- Пауза -->
+    <div id="screen-pause" class="screen overlay hidden">
+      <h2>ПАУЗА</h2>
+      <nav class="menu">
+        <button class="btn menu-btn" data-action="resume">ПРОДОЛЖИТЬ</button>
+        <button class="btn menu-btn" data-action="restart">НОВАЯ РАССТАНОВКА</button>
+        <!-- Только онлайн-режим: явный выход из комнаты (ожидание/матч).
+             Видимость управляет ui.js (скрыт в практиках и Vs Computer) -->
+        <button class="btn menu-btn hidden" id="btn-leave-room" data-action="online-leave">ПОКИНУТЬ КОМНАТУ</button>
+        <button class="btn menu-btn" data-action="back-to-menu">В МЕНЮ</button>
+      </nav>
+    </div>
+
+    <!-- Завершение партии -->
+    <div id="screen-match-over" class="screen overlay hidden">
+      <h2 id="mo-title">ПОБЕДА</h2>
+      <div class="mo-body">
+        <p id="mo-winner" class="mo-winner"></p>
+        <p id="mo-loser" class="mo-loser"></p>
+        <p id="mo-reason" class="mo-reason"></p>
+        <p id="mo-series" class="mo-series hidden"></p>
+        <p id="mo-stats" class="lc-stats"></p>
+      </div>
+      <nav class="menu">
+        <button class="btn menu-btn" data-action="restart">НОВАЯ ПАРТИЯ</button>
+        <!-- Rematch (только Online): результат → счёт → действия;
+             «СЫГРАТЬ ЕЩЁ» — основная, «ВЫЙТИ В ЛОББИ» — второстепенная -->
+        <button class="btn menu-btn btn-primary hidden" id="btn-rematch" data-action="rematch-offer">СЫГРАТЬ ЕЩЁ</button>
+        <button class="btn menu-btn btn-secondary hidden" id="btn-mo-leave" data-action="online-leave">ВЫЙТИ В ЛОББИ</button>
+        <p id="rematch-status" class="hidden"></p>
+        <div id="rematch-offer" class="hidden">
+          <p id="rematch-offer-text"></p>
+          <p id="rematch-offer-score" class="mo-series"></p>
+          <div class="rematch-choice">
+            <button class="btn menu-btn btn-primary" id="btn-rematch-accept" data-action="rematch-accept">ПРИНЯТЬ</button>
+            <button class="btn menu-btn btn-secondary" id="btn-rematch-decline" data-action="rematch-decline">ОТКАЗАТЬСЯ</button>
+          </div>
+        </div>
+        <button class="btn menu-btn" id="btn-mo-menu" data-action="back-to-menu">В МЕНЮ</button>
+      </nav>
+    </div>
+
+    <!-- Панель решения 8-Ball (8-я на разбое, фол разбоя, выбор группы) -->
+    <div id="eb-decision" class="screen overlay hidden">
+      <p id="eb-decision-title" class="eb-decision-title"></p>
+      <div id="eb-decision-buttons" class="menu"></div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,1084 @@
+/* ===== American 8-Ball — стили интерфейса ===== */
+
+:root {
+  --bg-deep: #05070f;
+  --panel-1: rgba(16, 24, 48, 0.88);
+  --panel-2: rgba(10, 15, 32, 0.94);
+  --accent: #56e8ff;
+  --accent-soft: rgba(86, 232, 255, 0.35);
+  --accent-warm: #ffb84d;
+  --text: #dfe9ff;
+  --text-dim: #93a6cc;
+  --border: rgba(86, 232, 255, 0.30);
+  --border-bright: rgba(86, 232, 255, 0.60);
+  --glow: 0 0 18px rgba(86, 232, 255, 0.22);
+  font-size: 16px;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+::selection { background: rgba(86, 232, 255, 0.35); }
+
+body {
+  background:
+    radial-gradient(ellipse 90% 70% at 20% 10%, rgba(52, 34, 96, 0.35), transparent 60%),
+    radial-gradient(ellipse 80% 60% at 85% 90%, rgba(16, 90, 120, 0.28), transparent 60%),
+    var(--bg-deep);
+  color: var(--text);
+  font-family: "Segoe UI", "PT Sans", Roboto, Arial, sans-serif;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+#game-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: var(--bg-deep);
+  touch-action: none; /* жесты пальцем не скроллят/зумируют страницу */
+}
+
+/* Собственный курсор Ball-in-Hand: рука крупнее стандартной (~2x),
+   SVG-файлы; hotspot 24 29 — точка хвата совпадает с центром битка
+   (биток следует за курсором). Fallback — системные grab/grabbing. */
+#game-canvas.cue-open {
+  cursor: url('../assets/cursors/hand-open.svg') 24 29, grab;
+}
+#game-canvas.cue-closed {
+  cursor: url('../assets/cursors/hand-closed.svg') 24 29, grabbing;
+}
+
+/* ---------- Экраны-оверлеи ---------- */
+
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.screen.hidden { display: none; }
+
+.overlay {
+  background: linear-gradient(160deg, var(--panel-1), var(--panel-2));
+  backdrop-filter: blur(10px);
+  /* Карточка-панель: центрируем относительно #app.
+     .screen задаёт inset:0 — перекрываем привязку центрированием,
+     иначе absolute-элемент прижимается к top:0. */
+  top: 50%;
+  left: 50%;
+  bottom: auto; /* inset:0 задаёт bottom:0 — без этого height:auto растянется между top и bottom */
+  transform: translate(-50%, -50%);
+  width: min(660px, 92%);
+  height: min(580px, 92%);
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  box-shadow:
+    inset 0 1px 0 rgba(210, 230, 255, 0.08),
+    0 20px 60px rgba(0, 0, 10, 0.6),
+    var(--glow);
+  animation: screenIn 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes screenIn {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 14px)) scale(0.985); }
+  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* ---------- Заголовки ---------- */
+
+.game-title {
+  font-size: 58px;
+  font-weight: 800;
+  letter-spacing: 6px;
+  background: linear-gradient(180deg, #eaf6ff 20%, var(--accent) 60%, #2a8ea8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 22px rgba(86, 232, 255, 0.45));
+  animation: titleGlow 3.2s ease-in-out infinite;
+}
+
+@keyframes titleGlow {
+  0%, 100% { filter: drop-shadow(0 0 16px rgba(86, 232, 255, 0.35)); }
+  50%      { filter: drop-shadow(0 0 30px rgba(86, 232, 255, 0.60)); }
+}
+
+.game-title span {
+  background: linear-gradient(180deg, #ffe9c4, var(--accent-warm));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.subtitle {
+  color: var(--text-dim);
+  margin-bottom: 20px;
+  letter-spacing: 3px;
+  font-size: 14px;
+  text-transform: uppercase;
+}
+
+h2 {
+  color: var(--accent);
+  letter-spacing: 4px;
+  font-size: 24px;
+  font-weight: 700;
+  text-transform: uppercase;
+  text-shadow: 0 0 18px rgba(86, 232, 255, 0.4);
+  margin-bottom: 8px;
+}
+
+h2::after {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 2px;
+  margin: 10px auto 0;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  border-radius: 1px;
+}
+
+/* ---------- Кнопки ---------- */
+
+.btn {
+  position: relative;
+  background: linear-gradient(180deg, rgba(86, 232, 255, 0.10), rgba(86, 232, 255, 0.04));
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 26px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(86, 232, 255, 0.22), rgba(86, 232, 255, 0.08));
+  border-color: var(--border-bright);
+  box-shadow: 0 0 20px rgba(86, 232, 255, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transform: translateY(-1px);
+}
+
+.btn:active:not(:disabled) { transform: translateY(1px) scale(0.99); }
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.btn:disabled { opacity: 0.35; cursor: default; }
+.btn.small { padding: 6px 14px; font-size: 13px; }
+
+/* Компактные центрированные панели: меню, пауза */
+#screen-menu, #screen-pause {
+  height: auto;
+  max-height: 92%;
+  padding: 40px 64px 36px;
+  align-items: center;
+  text-align: center;
+}
+
+#screen-menu .subtitle {
+  color: var(--text-dim);
+  letter-spacing: 2.5px;
+  font-size: 15px;
+  margin: -6px 0 10px;
+}
+
+.menu { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+
+.menu-btn {
+  min-width: 300px;
+  letter-spacing: 3px;
+  text-align: center;
+  padding-left: 18px;
+}
+
+/* Неоновая линия снизу по центру при наведении */
+.menu-btn::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: translateX(-50%);
+  box-shadow: 0 0 8px var(--accent);
+  transition: width 0.18s ease;
+}
+.menu-btn:hover::before { width: 62%; }
+
+/* ---------- HUD: единая компактная панель по центру ---------- */
+
+#hud {
+  inset: 0;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10px 12px;
+  pointer-events: none;
+}
+#hud .btn { pointer-events: auto; }
+
+#hud-panel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* фиксированная ширина: сообщения/число шаров/состояния не двигают панель */
+  width: min(1180px, calc(100vw - 20px));
+  box-sizing: border-box;
+  justify-content: center;
+  flex-wrap: wrap;      /* очень узкий экран: вторая строка, ширина стабильна */
+  margin-top: 4px;
+  padding: 7px 14px;
+  background: linear-gradient(180deg, rgba(16, 24, 48, 0.88), rgba(10, 15, 32, 0.94));
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.07), 0 6px 22px rgba(0, 0, 10, 0.5);
+  pointer-events: auto;
+}
+
+.hud-item {
+  background: linear-gradient(180deg, rgba(86, 232, 255, 0.07), rgba(86, 232, 255, 0.02));
+  border: 1px solid rgba(86, 232, 255, 0.16);
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 10, 0.8);
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.05);
+}
+
+#hud-level { color: var(--accent); border-color: rgba(86, 232, 255, 0.28); }
+
+/* Стабильная ширина текстовых ячеек: смена текста/состояния не двигает
+   соседей (текст центрируется внутри резерва) */
+#hud-strokes { min-width: 88px; text-align: center; box-sizing: border-box; }
+#hud-balls { min-width: 130px; text-align: center; box-sizing: border-box; }
+
+/* Постоянные стороны игроков (8-Ball): группа каждого — на своей стороне;
+   при смене хода меняется только подсветка активного игрока */
+.hud-eb-player {
+  opacity: 0.55;
+  transition: opacity 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.hud-eb-player.active {
+  opacity: 1;
+  border-color: rgba(86, 232, 255, 0.6);
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.08), 0 0 10px rgba(86, 232, 255, 0.25);
+}
+
+/* ---------- American 8-Ball: статус стола, мини-шары, восьмёрка ---------- */
+
+/* В режимах без правил (Practice) 8-Ball-элементы скрыты */
+#hud-panel:not(.hud--eb) .eb-only { display: none !important; }
+
+/* Статус стола (открытый/группа): резерв ширины — смена фазы не двигает панель */
+#hud-eb-status {
+  min-width: 132px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+#hud-eb-balls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  /* резерв под 7 мини-шаров (своя группа) — ряд не сжимается/не растёт
+     при забитии шаров; в Rules Practice (>7) ряд растёт внутри панели */
+  min-width: 156px;
+  box-sizing: border-box;
+  padding: 5px 10px;
+  background: linear-gradient(180deg, rgba(86, 232, 255, 0.07), rgba(86, 232, 255, 0.02));
+  border: 1px solid rgba(86, 232, 255, 0.16);
+  border-radius: 9px;
+}
+
+.mini-ball {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-block;
+  box-shadow: inset -2px -3px 4px rgba(0, 0, 10, 0.45),
+    inset 2px 3px 4px rgba(255, 255, 255, 0.35),
+    0 1px 3px rgba(0, 0, 10, 0.6);
+}
+
+/* Восьмёрка: тусклая, пока своя группа не расчищена; с неоновым ореолом —
+   когда её можно забивать (isOnEight из rules.js) */
+#hud-eb-eight {
+  color: var(--text-dim);
+  border-color: rgba(86, 232, 255, 0.12);
+  background: rgba(2, 6, 14, 0.5);
+  min-width: 34px;
+  text-align: center;
+  transition: color 0.3s, border-color 0.3s, box-shadow 0.3s;
+}
+#hud-eb-eight.ready {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.45);
+  background: linear-gradient(180deg, #23252f, #101218);
+  box-shadow: 0 0 12px rgba(255, 255, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+/* Временные сообщения (фол, шар в руке, ушедший соперник): тост ПОВЕРХ
+   игры под HUD — не влияет на компоновку панели, исчезает сам (ui.js) */
+#game-toast {
+  position: fixed;
+  top: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  pointer-events: none;
+  max-width: min(640px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 9px 18px;
+  background: linear-gradient(180deg, rgba(16, 24, 48, 0.94), rgba(10, 15, 32, 0.96));
+  border: 1px solid rgba(255, 176, 86, 0.4);
+  border-radius: 12px;
+  color: var(--accent-warm);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 10, 0.8);
+  box-shadow: 0 6px 22px rgba(0, 0, 10, 0.55);
+}
+#game-toast.hidden { display: none; }
+
+/* Счёт серии (Online): обычный элемент потока панели HUD между сторонами
+   игроков — ничего не перекрывает на любом экране, ширину панели не меняет
+   (панель имеет фиксированную ширину) */
+#series-score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: linear-gradient(180deg, rgba(16, 24, 48, 0.92), rgba(10, 15, 32, 0.95));
+  border: 1px solid rgba(86, 232, 255, 0.3);
+  border-radius: 10px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px rgba(0, 0, 10, 0.45);
+  pointer-events: none;
+}
+#series-score.hidden { display: none; }
+.series-chip {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--text);
+  text-shadow: 0 1px 3px rgba(0, 0, 10, 0.8);
+}
+.series-colon {
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* Группа силы: полоса + проценты, отделены разделителем */
+#power-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(86, 232, 255, 0.18);
+}
+
+#power-bar {
+  width: 150px;
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(2, 6, 14, 0.65);
+  overflow: hidden;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
+}
+#power-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #4dff88, #ffd24d 55%, #ff5d5d);
+  box-shadow: 0 0 10px rgba(255, 200, 80, 0.45);
+  transition: width 0.05s linear;
+}
+#power-label { min-width: 46px; text-align: center; padding: 6px 8px; }
+
+/* ---------- Настройки ---------- */
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 340px;
+  margin: 10px 0 18px;
+  color: var(--text-dim);
+  font-size: 15px;
+}
+
+.settings-form label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+}
+
+.settings-form input[type="range"],
+.settings-form select,
+.settings-form input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+.settings-form select {
+  background: rgba(10, 15, 32, 0.9);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.settings-form select:hover { border-color: var(--border-bright); }
+
+/* ---------- Онлайн-режим ---------- */
+
+.online-status {
+  color: var(--text-dim);
+  font-size: 15px;
+  letter-spacing: 0.5px;
+  text-align: center;
+  max-width: 480px;
+  margin: 6px 0 16px;
+  min-height: 42px;
+}
+.online-status[data-status="error"] { color: var(--accent-warm); }
+.online-status[data-status="lobby"],
+.online-status[data-status="playing"] { color: var(--accent); }
+
+#online-room {
+  background: rgba(10, 15, 32, 0.9);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 16px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  width: 180px;
+  text-align: center;
+}
+#online-room:focus { outline: none; border-color: var(--border-bright); }
+
+/* Публичное лобби: поиск, список комнат, пагинация */
+.lobby {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(480px, 92vw);
+  margin: 0 0 14px;
+}
+
+.lobby-search {
+  background: rgba(10, 15, 32, 0.9);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+.lobby-search:focus { outline: none; border-color: var(--border-bright); }
+
+.lobby-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px;
+  background: rgba(10, 15, 32, 0.6);
+}
+
+.lobby-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(20, 28, 52, 0.6);
+  font-size: 13px;
+}
+.lobby-row:hover { background: rgba(28, 38, 68, 0.7); }
+
+.lobby-code {
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 2px;
+  min-width: 52px;
+}
+
+.lobby-host {
+  flex: 1;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lobby-players { color: var(--text-dim); min-width: 30px; text-align: right; }
+
+.lobby-status { font-size: 11px; letter-spacing: 1px; min-width: 86px; text-align: right; }
+.lobby-status.st-waiting { color: #57d977; }
+.lobby-status.st-playing { color: var(--accent); }
+.lobby-status.st-finished { color: var(--text-dim); }
+
+/* Своя комната: аккуратная подсветка в стиле игры */
+.lobby-row.mine {
+  border: 1px solid rgba(86, 232, 255, 0.55);
+  background: rgba(28, 44, 78, 0.75);
+  box-shadow: 0 0 12px rgba(86, 232, 255, 0.2), inset 0 1px 0 rgba(210, 230, 255, 0.08);
+}
+
+/* Бейдж «ВЫ В КОМНАТЕ» в своей строке */
+.lobby-you {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  border: 1px solid rgba(86, 232, 255, 0.4);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+
+/* Зелёная кнопка выхода из своей комнаты */
+.lobby-leave-btn {
+  background: linear-gradient(180deg, #2f7d46, #1f5a31);
+  border-color: #57d977;
+  color: #eafff0;
+}
+.lobby-leave-btn:hover { filter: brightness(1.15); }
+
+.lobby-empty {
+  padding: 14px 8px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.lobby-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.lobby-page { color: var(--text-dim); font-size: 12px; letter-spacing: 1px; }
+
+/* Экран онлайн: основные кнопки — компактный горизонтальный ряд,
+   основную площадь отдана списку комнат */
+#screen-online .menu {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+#screen-online .menu-btn {
+  min-width: 0;
+  padding: 8px 14px;
+  font-size: 12px;
+  letter-spacing: 1.5px;
+}
+@media (pointer: coarse), (max-width: 900px) {
+  #screen-online .menu-btn { padding: 7px 10px; font-size: 11px; letter-spacing: 1px; }
+}
+
+/* Подпись-описание под пунктом главного меню */
+.btn-sub {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 1.5px;
+  color: var(--text-dim);
+  text-transform: none;
+  margin-top: 3px;
+}
+
+/* ---------- Завершение партии ---------- */
+
+.lc-stats { color: var(--text-dim); font-size: 18px; letter-spacing: 0.5px; }
+
+/* Содержимое окна завершения: отдельные строки с отступами */
+.mo-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 12px 8px;
+}
+
+.mo-winner {
+  color: var(--accent-warm);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-shadow: 0 1px 4px rgba(0, 0, 10, 0.7);
+}
+
+.mo-loser {
+  color: var(--text-dim);
+  font-size: 18px;
+  letter-spacing: 0.5px;
+}
+
+/* Как завершилась партия — отдельный читаемый блок */
+.mo-reason {
+  color: var(--text);
+  font-size: 17px;
+  letter-spacing: 0.5px;
+  text-align: center;
+  margin-top: 8px;
+  padding: 10px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  max-width: 100%;
+}
+
+@media (max-width: 560px) {
+  .mo-body { gap: 8px; margin: 12px 6px 4px; }
+  .mo-winner { font-size: 20px; }
+  .mo-reason { font-size: 15px; padding: 8px 12px; }
+}
+
+.mo-body p.hidden { display: none; }
+
+/* Счёт серии в окне завершения — крупно и заметно */
+.mo-series {
+  color: var(--accent);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-shadow: 0 1px 4px rgba(0, 0, 10, 0.7);
+}
+
+/* Блок реванша в окне завершения */
+#rematch-status {
+  color: var(--text-dim);
+  font-size: 14px;
+  letter-spacing: 0.5px;
+  margin: 0;
+}
+#rematch-offer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid rgba(86, 232, 255, 0.35);
+  border-radius: 12px;
+  background: rgba(86, 232, 255, 0.05);
+}
+#rematch-offer p { margin: 0; color: var(--text); font-size: 15px; letter-spacing: 0.5px; }
+.rematch-choice { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+#rematch-offer.hidden,
+#rematch-status.hidden { display: none; }
+
+/* ---------- Окно завершения: всё помещается без вертикального скролла ---------- */
+
+/* Онлайн: локальные кнопки скрыты в ЛЮБОМ состоянии модалки (включая окно
+   предложения реванша) — гарантируется классом, а не только JS-таймингом */
+#screen-match-over.mo-online [data-action="restart"],
+#screen-match-over.mo-online #btn-mo-menu { display: none; }
+
+#screen-match-over { gap: 8px; padding: 18px 20px; }
+#screen-match-over h2 { margin-bottom: 0; }
+#screen-match-over .menu { gap: 8px; }
+#screen-match-over .menu-btn { min-width: 240px; padding: 9px 20px; }
+.mo-body { gap: 7px; margin: 6px 10px 2px; }
+#rematch-offer { gap: 6px; padding: 8px 14px; }
+#rematch-offer p { font-size: 14px; }
+#rematch-status { font-size: 13px; }
+
+/* Иерархия кнопок в окне завершения: результат → счёт → действия.
+   Основная (СЫГРАТЬ ЕЩЁ / ПРИНЯТЬ) акцентная, второстепенная — спокойная */
+.btn.menu-btn.btn-primary {
+  background: linear-gradient(180deg, rgba(86, 232, 255, 0.22), rgba(86, 232, 255, 0.10));
+  border-color: rgba(86, 232, 255, 0.65);
+  color: var(--text);
+  font-weight: 700;
+  box-shadow: 0 0 18px rgba(86, 232, 255, 0.18);
+}
+.btn.menu-btn.btn-primary:hover {
+  background: linear-gradient(180deg, rgba(86, 232, 255, 0.32), rgba(86, 232, 255, 0.16));
+  box-shadow: 0 0 24px rgba(86, 232, 255, 0.28);
+}
+.btn.menu-btn.btn-secondary {
+  border-color: rgba(140, 160, 200, 0.35);
+  color: var(--text-dim);
+}
+.btn.menu-btn.btn-secondary:hover { color: var(--text); border-color: rgba(140, 160, 200, 0.6); }
+@media (max-width: 560px) {
+  .mo-series { font-size: 17px; }
+  .rematch-choice .btn { padding: 8px 14px; font-size: 12px; }
+  #screen-match-over { padding: 12px; gap: 6px; }
+  #screen-match-over .menu-btn { min-width: 200px; padding: 8px 14px; }
+  .mo-body { gap: 5px; margin: 4px 4px 2px; }
+  .mo-winner { font-size: 18px; }
+  .mo-reason { font-size: 14px; padding: 7px 10px; margin-top: 0; }
+}
+
+/* ---------- American 8-Ball: панель решения ---------- */
+
+.eb-decision-title {
+  color: var(--text);
+  font-size: 20px;
+  letter-spacing: 2px;
+  text-align: center;
+  margin-bottom: 18px;
+  text-shadow: 0 0 14px rgba(86, 232, 255, 0.35);
+}
+
+#eb-decision .menu-btn { min-width: 280px; }
+
+/* ---------- Панель подсказок управления (только Desktop) ---------- */
+
+.controls-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 20px;
+  background: rgba(10, 15, 32, 0.55);
+  border: 1px solid rgba(86, 232, 255, 0.18);
+  border-radius: 10px;
+  backdrop-filter: blur(6px);
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.05);
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.hint-title {
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 2px;
+}
+
+.hint-item { display: inline-flex; align-items: center; gap: 6px; }
+.hint-item span { color: var(--text-dim); }
+
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: rgba(86, 232, 255, 0.08);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.5;
+}
+
+/* Мини-иконка мыши */
+.ic-mouse {
+  position: relative;
+  display: inline-block;
+  width: 11px;
+  height: 16px;
+  border: 1.5px solid var(--text-dim);
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.ic-mouse::before {
+  content: "";
+  position: absolute;
+  top: 2.5px;
+  left: 50%;
+  width: 1.5px;
+  height: 4px;
+  background: var(--text-dim);
+  transform: translateX(-50%);
+  border-radius: 1px;
+}
+.ic-mouse.lmb::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  width: 45%;
+  height: 45%;
+  background: var(--accent);
+  opacity: 0.85;
+  border-radius: 4px 0 0 0;
+}
+
+/* Скрыть панель на мобильных/тач-устройствах и узких окнах.
+   (hover:none не используем: headless-браузеры тоже сообщают отсутствие
+   устройства наведения, что дало бы ложное скрытие на Desktop) */
+@media (max-width: 900px), (pointer: coarse) {
+  .controls-hint { display: none; }
+}
+
+/* ---------- Об игре ---------- */
+
+.about-text {
+  text-align: center;
+  line-height: 1.7;
+  color: var(--text-dim);
+  max-width: 540px;
+  margin: 8px 0 14px;
+}
+.about-text b { color: var(--text); }
+
+/* ---------- Доступность: уменьшенное движение ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay { animation: none; }
+  .game-title { animation: none; }
+  .btn { transition: none; }
+}
+
+/* ---------- Компактный режим для низких окон: панель влезает без скролла ---------- */
+
+@media (max-height: 620px) {
+  #screen-menu, #screen-pause {
+    padding: 20px 40px 18px;
+    gap: 8px;
+  }
+  #screen-menu .subtitle { margin: -4px 0 6px; }
+  .game-title { font-size: 42px; }
+  .menu { gap: 8px; }
+  .menu-btn { padding-top: 8px; padding-bottom: 8px; }
+  /* окно завершения: помещается в низкое окно без скролла */
+  #screen-match-over { gap: 5px; padding: 10px 16px; }
+  #screen-match-over h2 { font-size: 20px; }
+  #screen-match-over .menu { gap: 6px; }
+  #screen-match-over .menu-btn { padding-top: 7px; padding-bottom: 7px; }
+  .mo-body { gap: 4px; margin: 2px 8px 0; }
+  .mo-series { font-size: 18px; }
+  #rematch-offer { gap: 4px; padding: 6px 10px; }
+}
+
+/* ---------- Мобильные устройства ---------- */
+
+/* Виртуальные регуляторы: левый — круглый джойстик прицела,
+   правый — вертикальный ползунок силы (низ 0%, верх 100%).
+   Показываются только на устройствах с сенсорным указателем,
+   в состоянии play (живут внутри #hud). */
+.joystick {
+  display: none;
+  position: absolute;
+  top: 56%;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 2px solid rgba(86, 232, 255, 0.30);
+  background: radial-gradient(circle at 50% 42%,
+    rgba(86, 232, 255, 0.10), rgba(10, 15, 32, 0.30) 70%);
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.06);
+  pointer-events: auto;
+  touch-action: none;
+  z-index: 6;
+  transform: translateY(-50%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* Регуляторы сдвинуты от краёв (~1см на телефоне) с учётом safe-area */
+#joy-left  { left:  calc(48px + env(safe-area-inset-left, 0px)); }
+#joy-right { right: calc(48px + env(safe-area-inset-right, 0px)); }
+
+/* Правый регулятор — вертикальный ползунок силы */
+.joystick.slider {
+  width: 54px;
+  height: 210px;
+  border-radius: 27px;
+  background: rgba(6, 10, 22, 0.45);
+}
+.joy-track {
+  position: absolute;
+  inset: 8px;
+  border-radius: 19px;
+  overflow: hidden;
+  border: 1px solid rgba(86, 232, 255, 0.25);
+  /* Шкала: зелёный (низ) → жёлтый → красный (верх); видна часть до текущей силы */
+  background: linear-gradient(0deg, #37d067 0%, #ffd24d 55%, #ff5d5d 100%);
+}
+.joy-veil {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100%; /* высота = (1 - сила); управляется из input.js */
+  background: rgba(4, 8, 18, 0.78);
+  box-shadow: 0 -1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.joy-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  border: 1px solid rgba(86, 232, 255, 0.55);
+  background: radial-gradient(circle at 35% 30%,
+    rgba(215, 240, 255, 0.55), rgba(86, 232, 255, 0.22) 55%, rgba(18, 36, 66, 0.45));
+  box-shadow: 0 0 14px rgba(86, 232, 255, 0.28);
+  pointer-events: none;
+  transition: transform 0.05s linear;
+}
+/* Бегунок ползунка: горизонтальная плашка */
+.joystick.slider .joy-knob {
+  width: 38px;
+  height: 22px;
+  margin: -11px 0 0 -19px;
+  border-radius: 11px;
+}
+
+@media (any-pointer: coarse) {
+  .joystick { display: block; }
+}
+
+/* Компактный HUD на сенсорных экранах и узких окнах */
+@media (pointer: coarse), (max-width: 900px) {
+  #hud { padding: 6px 8px; }
+  #hud-panel { gap: 7px; padding: 5px 10px; border-radius: 12px; }
+  .hud-item { padding: 4px 9px; font-size: 12px; }
+  #power-wrap { gap: 6px; padding-left: 9px; }
+  #power-bar { width: 100px; height: 11px; }
+  #power-label { min-width: 40px; padding: 4px 6px; font-size: 11px; }
+  #hud .btn { padding: 5px 12px; font-size: 12px; }
+  /* 8-Ball: компактные мини-шары и сообщение без роста высоты панели */
+  #hud-eb-balls { gap: 3px; padding: 3px 7px; }
+  .mini-ball { width: 12px; height: 12px; }
+  #hud-eb-eight { min-width: 28px; padding: 4px 8px; }
+  /* счёт серии в панели: компактнее, на очень узких — прячем имена */
+  #series-score { gap: 5px; padding: 3px 9px; }
+  .series-chip { font-size: 12px; }
+  .series-colon { font-size: 13px; }
+  #series-score .series-chip { max-width: 88px; overflow: hidden; text-overflow: ellipsis; }
+  /* компактные резервы ширины и тост на узких экранах */
+  #hud-strokes { min-width: 70px; }
+  #hud-balls { min-width: 104px; }
+  #hud-eb-status { min-width: 104px; }
+  #hud-eb-balls { min-width: 118px; }
+  #game-toast { top: 60px; font-size: 12px; padding: 7px 12px; }
+  .joystick { width: 100px; height: 100px; }
+  .joy-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .joystick.slider { height: 180px; }
+  .joystick.slider .joy-knob { width: 32px; height: 20px; margin: -10px 0 0 -16px; }
+  /* Лобби: компактные строки на узких экранах */
+  .lobby-list { max-height: 220px; }
+  .lobby-row { font-size: 12px; padding: 5px 6px; gap: 6px; }
+  .lobby-status { font-size: 10px; min-width: 72px; }
+  .lobby-you { font-size: 9px; padding: 2px 4px; }
+}
+
+/* Экран «поверните устройство»: только портрет на сенсорном экране.
+   На Desktop (даже в узком портретном окне) не показывается. */
+#rotate-hint {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+  background:
+    radial-gradient(ellipse 90% 70% at 20% 10%, rgba(52, 34, 96, 0.4), transparent 60%),
+    radial-gradient(ellipse 80% 60% at 85% 90%, rgba(16, 90, 120, 0.32), transparent 60%),
+    var(--bg-deep);
+  color: var(--text);
+  padding: 24px;
+  user-select: none;
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate-hint { display: flex; }
+}
+
+.rotate-icon {
+  width: 46px;
+  height: 78px;
+  border: 3px solid var(--accent);
+  border-radius: 10px;
+  position: relative;
+  box-shadow: 0 0 22px rgba(86, 232, 255, 0.35);
+  animation: rotateTurn 2.2s ease-in-out infinite;
+}
+.rotate-icon i {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 3px;
+  height: 8px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+@keyframes rotateTurn {
+  0%, 20%  { transform: rotate(0deg); }
+  55%, 80% { transform: rotate(-90deg); }
+  100%     { transform: rotate(-90deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rotate-icon { animation: none; transform: rotate(-90deg); }
+}
+
+.rotate-title {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  text-shadow: 0 0 18px rgba(86, 232, 255, 0.4);
+}
+.rotate-sub {
+  font-size: 14px;
+  color: var(--text-dim);
+  letter-spacing: 1px;
+  max-width: 320px;
+}
+
+/* Универсальный скрытый класс: страховка для любых элементов, которым
+   JS добавляет .hidden (все специфичные правила выше остаются в силе). */
+.hidden { display: none !important; }
