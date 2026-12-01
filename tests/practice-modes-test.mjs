@@ -102,7 +102,7 @@ console.log('RP. Rules Practice — тренировка по правилам')
   // RP1: старт и валидация режима
   const g = new RulesPracticeGame();
   g.startMatch(42);
-  check('режим practice-rules, без call shot', g.mode === 'practice-rules' && g.callShotEnabled === false);
+  check('режим practice-rules, с call shot', g.mode === 'practice-rules' && g.callShotEnabled === true);
   check('разбой с шара в руке за линией дома', g.placing && g.match.ballInHand === 'kitchen');
   g.confirmCue();
 
@@ -186,3 +186,9 @@ console.log('RP. Изоляция от официального матча WPA')
   check('ход всегда у игрока 0', g.match.currentPlayer === 0);
   check('игрок один: playerName без индекса', g.playerName(0) === 'Игрок');
 }
+
+if (failures) {
+  console.error(`\nТесты режимов Practice провалены: ${failures}.`);
+  process.exit(1);
+}
+console.log('\nВсе проверки режимов Practice пройдены.');
