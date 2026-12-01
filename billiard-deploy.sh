@@ -50,6 +50,7 @@ PATCH_CLIENT="${PATCH_CLIENT:-1}"
 PORT="${APP_PORT:-8081}"
 WEB_DIR="/var/www/$DOMAIN"
 NGINX_CONF_NAME="$DOMAIN.conf"
+SERVICE_UNIT="american-8-ball.service"
 
 # Выполнить команду от пользователя pm2 (login shell -> виден nvm и его pm2/node).
 as_user() {
@@ -70,8 +71,32 @@ require_root() {
 resolve_pm2() {
   [ -n "$PM2_BIN" ] && return 0
   PM2_BIN=$(as_user "command -v pm2 || true")
-  [ -n "$PM2_BIN" ] || die "pm2 не найден в PATH пользователя $RUN_USER (npm install -g pm2 ?)"
+  if [ -z "$PM2_BIN" ]; then
+    warn "pm2 не найден — перезапуск пойдёт через systemd ($SERVICE_UNIT), если юнит есть"
+    return 1
+  fi
   log "pm2: $PM2_BIN (пользователь $RUN_USER)"
+}
+
+# Рестарт игрового сервера: pm2, если найден; иначе systemd-юнит;
+# если нет ни того, ни другого — предупреждение и продолжаем.
+restart_service() {
+  if [ -n "$PM2_BIN" ]; then
+    pm2_manage
+    as_user "'$PM2_BIN' save" >/dev/null 2>&1 || true
+    return
+  fi
+  if systemctl list-unit-files 2>/dev/null | awk '{print $1}' | grep -qx "$SERVICE_UNIT"; then
+    systemctl restart "$SERVICE_UNIT"
+    if systemctl is-active --quiet "$SERVICE_UNIT"; then
+      log "Сервис $SERVICE_UNIT перезапущен (systemd)"
+    else
+      warn "$SERVICE_UNIT не поднялся — глянь: journalctl -u $SERVICE_UNIT -n 20"
+    fi
+  else
+    warn "Ни pm2, ни юнит $SERVICE_UNIT не найдены — сервер не перезапускался."
+    warn "Если менялся server/, перезапусти игровой сервер вручную."
+  fi
 }
 
 pm2_pid_of_app() {
@@ -168,7 +193,8 @@ EOF
 
 # Запустить/перезапустить Node-сервер под pm2.
 pm2_manage() {
-  resolve_pm2
+  resolve_pm2 || true
+  [ -n "$PM2_BIN" ] || return 0
   local pid
   pid=$(pm2_pid_of_app)
   if [ -n "$pid" ]; then
@@ -312,7 +338,7 @@ cmd_setup() {
   command -v node  >/dev/null 2>&1 || die "node не найден"
   command -v nginx >/dev/null 2>&1 || die "nginx не найден"
   command -v rsync >/dev/null 2>&1 || die "rsync не найден"
-  resolve_pm2
+  resolve_pm2 || true
 
   fetch_code
   write_pm2_wrapper
@@ -330,8 +356,7 @@ cmd_setup() {
 
   patch_client
   sync_web
-  pm2_manage
-  pm2_persist
+  restart_service
   printf 'PORT=%s\n' "$PORT" > "$STATE_FILE"
   write_nginx_conf
   if command -v certbot >/dev/null 2>&1; then
@@ -354,8 +379,8 @@ cmd_update() {
   write_pm2_wrapper
   patch_client
   sync_web
-  pm2_manage
-  as_user "'$PM2_BIN' save" >/dev/null 2>&1 || true
+  resolve_pm2 || true
+  restart_service
   check_health
   log "Обновление установлено (nginx не трогал). Активные партии при рестарте сбрасываются — это ожидаемо."
 }
