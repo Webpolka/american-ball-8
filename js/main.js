@@ -70,6 +70,10 @@ try {
   if (isTouchDevice && !window.matchMedia('(display-mode: fullscreen)').matches) {
     const enterImmersive = () => { UI.toggleFullscreen(); };
     window.addEventListener('pointerdown', enterImmersive, { once: true, capture: true });
+    // Тап по заглушке «поверните устройство»: полный экран + лок landscape —
+    // экран сам повернётся, и заглушка исчезнет.
+    document.getElementById('rotate-hint')
+      ?.addEventListener('click', enterImmersive);
   }
 } catch { /* не браузерное окружение */ }
 UI.onModeSwitch = (mode) => {
@@ -168,9 +172,11 @@ Input.initJoysticks();
 for (const g of [practice, practiceRules, vs, online]) g.init(canvas, Input);
 
 // Масштабирование под окно: canvas занимает весь экран, игровая сцена
-// центрируется с сохранением пропорций (фон — на весь экран). Под панелью
-// HUD (сверху) и панелью подсказок (снизу) резервируется место — стол
-// полностью помещается между ними, без перекрытий.
+// центрируется с сохранением пропорций (фон — на весь экран). На Desktop
+// резервируем место под панель HUD (сверху) и панель подсказок (снизу).
+// На мобильных (тач) стол ставим ВПЛОТНУЮ к панели: нахлёст ~14px под её
+// полупрозрачный край, снизу резерва нет (джойстики лежат поверх стола) —
+// стол занимает максимум высоты экрана.
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cw = window.innerWidth;
@@ -179,13 +185,18 @@ function resize() {
   canvas.height = Math.round(ch * dpr);
   let topInset = 0;
   let bottomInset = 0;
+  const isTouchDevice = ('ontouchstart' in window)
+    || (navigator.maxTouchPoints || 0) > 0;
   const hud = document.getElementById('hud');
   const hudPanel = document.getElementById('hud-panel');
   if (hud && hudPanel && !hud.classList.contains('hidden')) {
-    topInset = Math.ceil(hudPanel.getBoundingClientRect().bottom) + 6; // + зазор
+    const panelBottom = Math.ceil(hudPanel.getBoundingClientRect().bottom);
+    topInset = isTouchDevice
+      ? Math.max(0, panelBottom - 14)               // вплотную, лёгкий нахлёст
+      : panelBottom + 6;                            // Desktop: с зазором
   }
   const hint = document.getElementById('controls-hint');
-  if (hint) {
+  if (hint && !isTouchDevice) {                     // на тач подсказки скрыты CSS
     const r = hint.getBoundingClientRect();
     if (r.height > 0) bottomInset = Math.ceil(ch - r.top) + 6; // + зазор
   }

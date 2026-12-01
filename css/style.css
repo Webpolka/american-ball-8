@@ -920,9 +920,10 @@ kbd {
   user-select: none;
   -webkit-user-select: none;
 }
-/* Регуляторы сдвинуты от краёв (~1см на телефоне) с учётом safe-area */
-#joy-left  { left:  calc(48px + env(safe-area-inset-left, 0px)); }
-#joy-right { right: calc(48px + env(safe-area-inset-right, 0px)); }
+/* Регуляторы сдвинуты от краёв (~полсантиметра на телефоне, чтобы левый
+   джойстик меньше накрывал стол) с учётом safe-area */
+#joy-left  { left:  calc(26px + env(safe-area-inset-left, 0px)); }
+#joy-right { right: calc(26px + env(safe-area-inset-right, 0px)); }
 
 /* Правый регулятор — вертикальный ползунок силы */
 .joystick.slider {
@@ -1030,6 +1031,7 @@ kbd {
     var(--bg-deep);
   color: var(--text);
   padding: 24px;
+  cursor: pointer; /* тап по заглушке = полный экран + поворот (js/main.js) */
   user-select: none;
 }
 
