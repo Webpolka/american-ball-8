@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Палитра игры (цвет фона из css/style.css), тёмная тема под fullscreen. -->
+    <color name="colorPrimary">#080e20</color>
+    <color name="colorPrimaryDark">#080e20</color>
+    <color name="colorAccent">#56e8ff</color>
+</resources>

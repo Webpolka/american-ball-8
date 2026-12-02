@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">American 8-Ball</string>
+    <string name="title_activity_main">American 8-Ball</string>
+    <string name="package_name">net.webpolka.americanball8</string>
+    <string name="custom_url_scheme">net.webpolka.americanball8</string>
+</resources>

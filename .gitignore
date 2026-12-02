@@ -8,3 +8,15 @@ npm-debug.log*
 # Служебное
 .DS_Store
 *.log
+
+# Capacitor / Android
+# Платформа android/ в git (нативные правки: MainActivity, манифест),
+# кроме генерируемого cap sync и артефактов сборки.
+www/
+android-build.env
+local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/
+American-Ball-8.apk

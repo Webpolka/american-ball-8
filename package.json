@@ -7,5 +7,13 @@
   "scripts": {
     "server": "node server/main.js",
     "test": "fail=0; for t in tests/*.mjs; do out=$(node \"$t\" 2>&1); code=$?; if [ \"$code\" -ne 0 ] || printf '%s\\n' \"$out\" | grep -q '^FAIL'; then printf '%s\\n' \"$out\"; echo \"FAILED (exit=$code): $t\"; fail=1; else echo \"ok  $t\"; fi; done; exit $fail"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
   }
 }
