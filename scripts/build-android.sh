@@ -109,7 +109,17 @@ do_apk() {
   ./gradlew assembleDebug --console=plain -q
   local apk="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
   [ -f "$apk" ] || die "APK не найден: $apk"
-  log "APK готов: $apk ($(du -h "$apk" | cut -f1))"
+
+  # Версионированное имя — из package.json (тот же источник, что versionName
+  # приложения). Оно публикуется на сайт (WEB_DIR/download/) командой
+  # `billiard-deploy.sh apk` и раздаётся для скачивания.
+  local version apk_named
+  version="$(node -p "require('$ROOT/package.json').version" 2>/dev/null || true)"
+  [ -n "$version" ] || die "Не удалось прочитать версию из package.json"
+  apk_named="$ROOT/android/app/build/outputs/apk/debug/American-Ball-8-v${version}-debug.apk"
+  cp -f "$apk" "$apk_named"
+  log "APK готов: $apk_named ($(du -h "$apk_named" | cut -f1))"
+  log "  (сырой артефакт gradle: $apk)"
 }
 case "$MODE" in
   staging) do_staging ;;

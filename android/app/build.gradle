@@ -1,5 +1,31 @@
 apply plugin: 'com.android.application'
 
+// ── Версия из корневого package.json ──
+// versionName = "X.Y.Z" из package.json (источник правды — node-проект).
+// versionCode = major*1_000_000 + minor*1_000 + patch (каждая часть 0..999).
+// Некорректный формат или выход за диапазон останавливает сборку с ошибкой.
+import groovy.json.JsonSlurper
+
+def gameVersion = { ->
+    def pkgFile = file("${rootProject.projectDir}/../package.json")
+    if (!pkgFile.exists()) {
+        throw new GradleException("Не найден ${pkgFile}: негде взять версию приложения")
+    }
+    def pkg = new JsonSlurper().parse(pkgFile)
+    def m = (pkg.version =~ /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+    if (!m.matches()) {
+        throw new GradleException(
+            "Версия '${pkg.version}' в package.json не в формате X.Y.Z (числа 0..999)")
+    }
+    // m[0][0] — весь матч, m[0][1..3] — группы (major, minor, patch)
+    def parts = (1..3).collect { m[0][it] as int }
+    if (parts[0] > 999 || parts[1] > 999 || parts[2] > 999) {
+        throw new GradleException("Часть версии в package.json выходит за 0..999: ${pkg.version}")
+    }
+    return [name: "${parts[0]}.${parts[1]}.${parts[2]}",
+            code: parts[0] * 1000000 + parts[1] * 1000 + parts[2]]
+}()
+
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
@@ -13,8 +39,8 @@ android {
     defaultConfig {
         applicationId "net.webpolka.americanball8"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode gameVersion.code
+        versionName gameVersion.name
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

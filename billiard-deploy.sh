@@ -9,6 +9,9 @@
 #   sudo bash billiard-deploy.sh ssl      выпустить Let's Encrypt сертификат
 #                                        (если DNS подвязали уже после setup)
 #   sudo bash billiard-deploy.sh status   показать состояние (сервис/health/nginx/cert)
+#   sudo bash billiard-deploy.sh apk ФАЙЛ опубликовать APK в /download/
+#                                        (использовать ПОСЛЕ setup; файл сначала
+#                                        скопировать на сервер, например в /tmp)
 #
 # Переменные окружения (необязательно):
 #   PATCH_CLIENT=0    не зашивать wss://-адрес в клиент (по умолчанию зашивается)
@@ -168,13 +171,43 @@ EOF
 }
 
 # Статика клиента -> /var/www/<домен> (без server/ и tests/).
+# /download/ (публикуемые APK) исключён: rsync --delete не трогает его,
+# обновление игры физически не может удалить или подменить APK.
 sync_web() {
   mkdir -p "$WEB_DIR"
-  rsync -a --delete --chmod=Du=rwx,Do=rx,Fu=rw,Fo=r \
+  rsync -a --delete --exclude='/download' --chmod=Du=rwx,Do=rx,Fu=rw,Fo=r \
     "$SRC_DIR/index.html" "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" \
     "$SRC_DIR/js" "$SRC_DIR/css" "$SRC_DIR/assets" \
     "$WEB_DIR/"
-  log "Статика клиента синхронизирована: $WEB_DIR"
+  log "Статика клиента синхронизирована: $WEB_DIR (download/ не тронут)"
+}
+
+# Публикация APK: billiard-deploy.sh apk /путь/до/American-Ball-8-vX.Y.Z.apk
+# Файл кладётся в $WEB_DIR/download/ (вне rsync-набора статики), nginx
+# раздаёт его с MIME application/vnd.android.package-archive.
+sync_apk() {
+  local src="${1:-}"
+  [ -n "$src" ] || die "Укажи файл: sudo bash $0 apk /путь/American-Ball-8-vX.Y.Z.apk"
+  [ -f "$src" ] || die "Файл не найден: $src"
+  local base; base="$(basename "$src")"
+  case "$base" in
+    American-Ball-8-v*.apk) : ;;
+    *)
+      warn "Имя '$base' не по шаблону American-Ball-8-v<версия>.apk —"
+      warn "публикуй версионированный файл (см. scripts/build-android.sh)."
+      ;;
+  esac
+  case "$base" in
+    *debug*) warn "'$base' — DEBUG-сборка: для игроков выпускай release (подписанный)." ;;
+  esac
+  mkdir -p "$WEB_DIR/download"
+  local dst="$WEB_DIR/download/$base"
+  # Копируем во временный файл и переименовываем: частичная загрузка недоступна.
+  cp -f "$src" "$dst.part" && mv -f "$dst.part" "$dst"
+  chmod 644 "$dst"
+  log "APK опубликован: /download/$base"
+  log "  размер: $(du -h "$dst" | cut -f1), sha256: $(sha256sum "$dst" | awk '{print $1}')"
+  log "  ссылка: https://$DOMAIN/download/$base"
 }
 
 # Обёртка для pm2: в server/main.js авто-старт сравнивает process.argv[1] с именем
@@ -250,6 +283,13 @@ server {
     location = /manifest.webmanifest {
         types { }
         default_type application/manifest+json;
+    }
+
+    # APK (download/): корректный MIME для скачивания на Android.
+    # location регулярный — действует только на *.apk, остальное не задевает.
+    location ~* \.apk$ {
+        types { }
+        default_type application/vnd.android.package-archive;
     }
 
     # WebSocket -> Node (pm2: $APP_NAME)
@@ -431,10 +471,15 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     update) cmd_update ;;
     ssl)    cmd_ssl ;;
     status) cmd_status ;;
+    apk)
+      require_root apk
+      [ -d "$WEB_DIR" ] || die "$WEB_DIR не найден. Сначала: sudo bash $0 setup"
+      sync_apk "${2:-}"
+      ;;
     *)
       # шапка-usage — комментарий в начале файла, до первой пустой строки
       awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "$0"
-      die "Команда не указана. См. usage выше (setup | update | ssl | status)."
+      die "Команда не указана. См. usage выше (setup | update | ssl | status | apk)."
       ;;
   esac
 fi 
