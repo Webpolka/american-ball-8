@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#080e20">
+  <title>American 8-Ball — установка приложения</title>
+  <style>
+    /* Самодостаточная страница: только inline-стили, никакой игровой статики. */
+    :root { --bg: #080e20; --text: #dfe8ff; --accent: #56e8ff; --dim: #8fa3c8; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background: radial-gradient(120% 90% at 50% 0%, #12204a 0%, var(--bg) 60%);
+      color: var(--text);
+      font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px; text-align: center;
+    }
+    main { max-width: 420px; width: 100%; }
+    h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: .5px; }
+    .sub { color: var(--dim); margin: 0 0 28px; }
+    button {
+      font: inherit; font-weight: 700; letter-spacing: .3px;
+      width: 100%; padding: 15px 18px; margin: 6px 0;
+      border-radius: 14px; border: 1px solid rgba(86, 232, 255, .45);
+      background: linear-gradient(180deg, #0e2a4a, #0a1c38);
+      color: var(--accent); cursor: pointer;
+    }
+    button:disabled { opacity: .45; cursor: default; }
+    button:not(:disabled):active { transform: translateY(1px); }
+    .ver { color: var(--dim); font-size: 14px; min-height: 20px; margin: 10px 0 18px; }
+    details {
+      text-align: left; color: var(--dim); font-size: 13.5px;
+      border: 1px solid rgba(143, 163, 200, .25); border-radius: 12px;
+      padding: 10px 14px; margin-top: 22px;
+    }
+    summary { cursor: pointer; color: var(--text); }
+    details ol { margin: 10px 0 4px; padding-left: 20px; }
+    .note { color: var(--dim); font-size: 13px; margin-top: 18px; }
+    .note a { color: var(--accent); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>American 8-Ball</h1>
+    <p class="sub" data-i18n="installation.sub">Американский пул по правилам WPA — версия для Android</p>
+
+    <!-- Без data-action: страница автономна, обработчики ниже. -->
+    <button id="btn-install-apk" disabled data-i18n="installation.installBtn">Установить приложение</button>
+    <p class="ver" id="ver-info" data-i18n="installation.verLoading">Загрузка информации о версии…</p>
+
+    <!-- Сработает после добавления intent-filter в манифест (этап deep link);
+         пока приложение его не имеет, браузер покажет ошибку перехода —
+         под кнопкой есть запасная инструкция. -->
+    <button id="btn-open-app" hidden data-i18n="installation.openApp">Открыть приложение</button>
+
+    <details>
+      <summary data-i18n="installation.blockedSummary">Если Android заблокировал установку</summary>
+      <ol>
+        <li data-i18n="installation.step1">Нажмите «Установить приложение» и скачайте файл.</li>
+        <li data-i18n="installation.step2">Откройте скачанный файл из шторки уведомлений.</li>
+        <li data-i18n="installation.step3">Система спросит про «неизвестные источники» — разрешите установку
+            для этого браузера (Play Protect проверит файл).</li>
+      </ol>
+    </details>
+
+    <p class="note" id="note-desktop" hidden>
+      <span data-i18n="installation.noteDesktop">Вы на планшете или компьютере — браузерная игра доступна</span>
+      <a href="/" data-i18n="installation.mainPageLink">на главной странице</a>.
+    </p>
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+
+    // Установленное Capacitor-приложение сюда попасть не должно:
+    // возвращаем игрока в игру (гейт в index.html работает так же, но
+    // наоборот — проверка native всегда раньше UA).
+    try {
+      if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function'
+          && window.Capacitor.isNativePlatform()) {
+        location.replace('index.html');
+        return;
+      }
+    } catch (e) { /* не native — продолжаем как страницу установки */ }
+
+    var ua = navigator.userAgent || '';
+    var isTabletLike = /Android/i.test(ua) && !/Mobile/i.test(ua);
+    if (isTabletLike) {
+      // Планшеты играют в браузере; страница установки им не нужна.
+      document.getElementById('note-desktop').hidden = false;
+    }
+
+  })();
+  </script>
+  <!-- Локализация страницы + динамика версии APK (модуль, см. js/install-page.js) -->
+  <script type="module" src="js/install-page.js"></script>
+</body>
+</html>
