@@ -373,8 +373,9 @@ up('left', 2);
   const inputSrc = fs.readFileSync(new URL('../js/input.js', import.meta.url), 'utf8');
   check('L1 левый джойстик и ползунок в index.html',
     html.includes('id="joy-left"') && html.includes('id="joy-right"') && html.includes('joy-veil'));
-  check('L2 регуляторы показываются только на сенсорных устройствах',
-    /@media \(any-pointer: coarse\)/.test(css));
+  check('L2 регуляторы только при coarse primary pointer (тач-ноутбук с мышью — нет)',
+    /@media \(pointer: coarse\)\s*\{\s*\.joystick \{ display: block; \}/.test(css)
+    && !/@media \(any-pointer: coarse\)/.test(css));
   check('L3 сдвинуты от краёв на 44px (вне зоны системных жестов яркости/громкости) с safe-area',
     css.includes('left:  calc(44px + env(safe-area-inset-left')
     && css.includes('right: calc(44px + env(safe-area-inset-right')

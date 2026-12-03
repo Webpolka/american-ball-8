@@ -219,7 +219,7 @@ do_release() {
 case "$MODE" in
   staging) do_staging ;;
   apk)     do_apk ;;
-  release) do_release ;;
+  release) do_staging; do_release ;;
   all)     do_staging; do_apk ;;
   *)       die "Использование: $0 [all|staging|apk|release]" ;;
 esac

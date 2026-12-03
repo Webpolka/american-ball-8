@@ -177,7 +177,7 @@ sync_web() {
   mkdir -p "$WEB_DIR"
   rsync -a --delete --exclude='/download' --chmod=Du=rwx,Do=rx,Fu=rw,Fo=r \
     "$SRC_DIR/index.html" "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" \
-    "$SRC_DIR/js" "$SRC_DIR/css" "$SRC_DIR/assets" \
+    "$SRC_DIR/js" "$SRC_DIR/css" "$SRC_DIR/assets" "$SRC_DIR/locales" \
     "$WEB_DIR/"
   log "Статика клиента синхронизирована: $WEB_DIR (download/ не тронут)"
 }
@@ -357,15 +357,17 @@ write_nginx_conf() {
   cat > "$conf_path" <<EOF
 # American 8-Ball — $DOMAIN (сгенерировано billiard-deploy.sh)
 #
-# Android phone detection (Android App Delivery): Android + Mobile и НЕ WebView.
+# Android phone detection (Android App Delivery): Android + Mobile.
+# WebView НЕ исключается: in-app-браузеры соцприложений — тоже телефоны,
+# им install page. Установленный Capacitor APK грузится с localhost и
+# распознаётся ранним гейтом index.html (window.Capacitor / localhost).
 # map-ы объявлены на уровне http (файл инклюдится внутрь http{}) и общие
 # для всех server-блоков (80/443 — certbot допишет их сам).
 map \$http_user_agent \$ua_android { default 0; ~*Android 1; }
 map \$http_user_agent \$ua_mobile  { default 0; ~*Mobile 1; }
-map \$http_user_agent \$ua_webview { default 1; "~*; wv\\)" 0; }
-map "\$ua_android:\$ua_mobile:\$ua_webview" \$android_phone {
+map "\$ua_android:\$ua_mobile" \$android_phone {
     default 0;
-    "1:1:1" 1;
+    "1:1" 1;
 }
 
 server {

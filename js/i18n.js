@@ -22,8 +22,8 @@
 // code — код и имя localStorage; native — название на родном языке;
 // path — путь к JSON от корня сайта; dir — направление текста (RTL — задел).
 export const LANGUAGES = [
-  { code: 'ru', native: 'Русский', name: 'RU', path: 'locales/ru.json', dir: 'ltr' },
-  { code: 'en', native: 'English', name: 'EN', path: 'locales/en.json', dir: 'ltr' },
+  { code: 'ru', native: 'Русский', name: 'RU', flag: '🇷🇺', path: 'locales/ru.json', dir: 'ltr' },
+  { code: 'en', native: 'English', name: 'EN', flag: '🇬🇧', path: 'locales/en.json', dir: 'ltr' },
 ];
 
 export const BASE_LANGUAGE = 'en';   // базовый язык fallback (полный словарь)

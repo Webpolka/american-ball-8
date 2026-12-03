@@ -23,6 +23,7 @@ import { PracticeGame } from './practice.js';
 import { RulesPracticeGame } from './practice-rules.js';
 import { VsComputerGame } from './vs/computer.js';
 import { OnlineGame } from './net/online.js';
+import FancySelect from './fancy-select.js';
 import * as I18n from './i18n.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -66,14 +67,29 @@ let activeGame = practice;
 
 UI.init(practice, Storage, Audio);
 
+// Кастомные dropdown'ы селектов настроек (только desktop; на тач/Capacitor
+// остаются нативные селекты — см. js/fancy-select.js).
+FancySelect.init();
+I18n.onChange(() => FancySelect.onLanguageChanged());
+
+
 // Мобильные устройства: по первому касанию (это «жест пользователя», без
 // которого браузеры не дают fullscreen) разворачиваем игру на весь экран
 // и блокируем landscape — стол занимает весь экран и не сжимается в портрете.
 // iOS lock не поддерживает — там работает подсказка «поверните устройство».
+// В Capacitor APK fullscreen не нужен: нативный immersive sticky в
+// MainActivity; браузерный requestFullscreen в WebView бессмыслен.
+// Раскладка — по primary pointer (pointer: coarse): тач-ноутбук с точным
+// курсором получает десктопное поведение, даже если есть сенсорный экран.
 try {
-  const isTouchDevice = ('ontouchstart' in window)
-    || (navigator.maxTouchPoints || 0) > 0;
-  if (isTouchDevice && !window.matchMedia('(display-mode: fullscreen)').matches) {
+  const isNativeApp = !!(window.Capacitor
+    && typeof window.Capacitor.isNativePlatform === 'function'
+    && window.Capacitor.isNativePlatform());
+  const host = (location && location.hostname) || '';
+  const coarse = window.matchMedia
+    && window.matchMedia('(pointer: coarse)').matches;
+  if (!isNativeApp && host !== 'localhost' && host !== '127.0.0.1'
+    && coarse && !window.matchMedia('(display-mode: fullscreen)').matches) {
     const enterImmersive = () => { UI.toggleFullscreen(); };
     window.addEventListener('pointerdown', enterImmersive, { once: true, capture: true });
     // Тап по заглушке «поверните устройство»: полный экран + лок landscape —
@@ -180,9 +196,18 @@ for (const g of [practice, practiceRules, vs, online]) g.init(canvas, Input);
 // Масштабирование под окно: canvas занимает весь экран, игровая сцена
 // центрируется с сохранением пропорций (фон — на весь экран). На Desktop
 // резервируем место под панель HUD (сверху) и панель подсказок (снизу).
-// На мобильных (тач) стол ставим ВПЛОТНУЮ к панели: нахлёст ~14px под её
-// полупрозрачный край, снизу резерва нет (джойстики лежат поверх стола) —
-// стол занимает максимум высоты экрана.
+// На мобильных (primary pointer coarse) стол ставим ВПЛОТНУЮ к панели: нахлёст
+// ~14px под её полупрозрачный край, снизу резерва нет (джойстики лежат
+// поверх стола) — стол занимает максимум высоты экрана.
+
+/** Мобильная раскладка — по primary pointer coarse (тач-ноутбук с точным
+    курсором получает десктопную компоновку). В окружениях без matchMedia
+    (Node-тесты) — false, как и прежний maxTouchPoints-фолбэк. */
+function isCoarsePointer() {
+  try { return !!window.matchMedia('(pointer: coarse)').matches; }
+  catch { return false; }
+}
+
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cw = window.innerWidth;
@@ -191,8 +216,7 @@ function resize() {
   canvas.height = Math.round(ch * dpr);
   let topInset = 0;
   let bottomInset = 0;
-  const isTouchDevice = ('ontouchstart' in window)
-    || (navigator.maxTouchPoints || 0) > 0;
+  const isTouchDevice = isCoarsePointer();
   const hud = document.getElementById('hud');
   const hudPanel = document.getElementById('hud-panel');
   if (hud && hudPanel && !hud.classList.contains('hidden')) {

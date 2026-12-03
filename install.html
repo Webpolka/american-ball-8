@@ -85,6 +85,14 @@
         location.replace('index.html');
         return;
       }
+      // Страховка от тайминга bridge: APK обслуживается локальным
+      // WebView-сервером (androidScheme https) — страницы установки на
+      // localhost не бывает. Дублирует страховку в гейте index.html.
+      var host = location.hostname || '';
+      if (host === 'localhost' || host === '127.0.0.1') {
+        location.replace('index.html');
+        return;
+      }
     } catch (e) { /* не native — продолжаем как страницу установки */ }
 
     var ua = navigator.userAgent || '';

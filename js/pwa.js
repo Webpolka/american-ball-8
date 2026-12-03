@@ -15,6 +15,19 @@
 (function () {
   'use strict';
 
+  // ---------- 0. Нативное окружение (Capacitor APK) ----------
+  // В WebView приложения PWA-обвязка не нужна и вредна: SW кэшировал бы
+  // www-ассеты поверх обновлений APK, wake lock дублирует нативный
+  // immersive, а кнопка установки не имеет смысла. Приоритет признаков —
+  // как в гейте index.html: сначала Capacitor, затем localhost-страховка.
+  try {
+    var isNativeShell = !!(window.Capacitor
+      && typeof window.Capacitor.isNativePlatform === 'function'
+      && window.Capacitor.isNativePlatform());
+    var host = (location && location.hostname) || '';
+    if (isNativeShell || host === 'localhost' || host === '127.0.0.1') return;
+  } catch (e) { /* не native — продолжаем как в браузере */ }
+
   // ---------- 1. Service Worker ----------
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {

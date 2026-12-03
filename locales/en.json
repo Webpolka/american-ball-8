@@ -225,5 +225,11 @@
   "rotate": {
     "title": "Rotate your device",
     "sub": "American 8-Ball is played in landscape orientation"
+  },
+  "narrow": {
+    "title": "WINDOW TOO NARROW",
+    "text": "American 8-Ball needs a window at least 900 px wide. Make the window wider — the game will start automatically.",
+    "error": "Failed to load the game. Check your connection and try again.",
+    "retry": "Retry"
   }
 }

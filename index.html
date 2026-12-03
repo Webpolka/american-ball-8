@@ -12,20 +12,37 @@
   <link rel="stylesheet" href="css/style.css">
   <script>
   /* ── Android App Delivery gate ──────────────────────────────────────────
-   * Android phone browser видит ТОЛЬКО страницу установки приложения:
-   * браузерная игра на смартфонах недоступна. Порядок проверок важен:
-   *   1) Capacitor native (window.Capacitor) — установленное приложение
-   *      играет; его UA тоже содержит "Android" и "wv", поэтому native
-   *      проверяется ВСЕГДА раньше UA;
-   *   2) UA: "Android" + "Mobile" — телефон (планшеты Chrome токен Mobile
-   *      не ставят). Ограничения классификации:
-   *      - экзотические браузеры/прошивки без токена Mobile опознаются как
-   *        планшеты (игра откроется) — приемлемая ошибка, обратная (планшет
-   *        с Mobile) закрыла бы игру, что хуже;
-   *      - подмена UA пользователем не отсекается клиентским гейтом —
-   *        серверный слой (nginx UA-map) добавляется отдельным этапом;
-   *   3) ?install-preview=1 — только ВКЛЮЧАЕТ install page (тест классифика-
-   *      ции на desktop без подмены UA); ВЫКЛЮЧИТЬ гейт параметром нельзя.
+   * Решает: играть в браузере или отправить на install.html. Порядок важен:
+   *   1)  Capacitor native (window.Capacitor) — установленное приложение
+   *       играет; его UA тоже содержит "Android" и "wv", поэтому native
+   *       проверяется ВСЕГДА раньше UA;
+   *   1b) hostname localhost/127.0.0.1 — страховка от тайминга bridge:
+   *       APK обслуживается локальным WebView-сервером (androidScheme
+   *       https, capacitor.config.ts), реальные сайты на localhost не живут.
+   *       localhost пропускает ТОЛЬКО install-редирект; narrow-гейт узкого
+   *       окна применяется и на localhost (иначе desktop-браузер на dev-
+   *       сервере 127.0.0.1 никогда не увидел бы заглушку);
+   *   2)  КАНОНИЧЕСКИЙ ПРЕДИКАТ Android-смартфона (единый контракт трёх
+   *       слоёв — nginx-шаблон billiard-deploy.sh, этот гейт и фолбэк sw.js;
+   *       консистентность проверяет tests/gate-test.mjs, блок C):
+   *           ANDROID_PHONE(ua) = Android И Mobile
+   *       WebView ("; wv)") НЕ исключается: in-app-браузеры соцприложений —
+   *       это тоже телефоны, им install page. Установленный APK защищён
+   *       шагами 1) и 1b), которые выполняются раньше предиката.
+   *   3)  ?install-preview=1 — только ВКЛЮЧАЕТ install page (тест класси-
+   *       фикации на desktop без подмены UA); ВЫКЛЮЧИТЬ гейт параметром
+   *       нельзя;
+   *   catch — fail-closed только для Android: если UA прочитать не удалось
+   *       вовсе, телефон не должен увидеть игру; desktop с ошибкой детекции
+   *       продолжает играть;
+   *   узкое desktop-окно (< 900px БЕЗ coarse primary pointer) — игра не
+   *       запускается, лоадер в конце body показывает заглушку #narrow-stub.
+   *       ВАЖНО: проверяем именно ОТСУТСТВИЕ coarse (тач-устройства —
+   *       планшеты/телефоны), а не наличие pointer:fine/hover:hover.
+   *       Требовать fine+hover нельзя: Firefox (headless, WebDriver и
+   *       некоторые конфигурации) сообщает false по всем pointer/hover-
+   *       медиа — заглушка тогда не появилась бы на desktop вовсе.
+   *       Планшет в портрете (pointer:coarse) заглушку не получает.
    * location.replace — без записи в историю (нет Back-петли).
    * Обновление гейта доставляется самим index.html: SW отдаёт навигацию
    * network-first, а офлайн-фолбэк для Android-телефонов — install.html.
@@ -39,15 +56,46 @@
         globalThis.document?.documentElement?.classList?.add?.('capacitor-native');
         return;
       }
+      // Bridge ещё инициализируется, но глобал Capacitor уже есть: runtime
+      // инжектируется в WebView ДО скриптов страницы, поэтому само наличие
+      // window.Capacitor — надёжный признак нативного окружения. Не редиректим
+      // и не применяем narrow-гейт: APK всегда играет в полном объёме.
+      if (window.Capacitor) return;
+
+      var host = (location && location.hostname) || '';
+      var isLocal = host === 'localhost' || host === '127.0.0.1';
       var ua = navigator.userAgent || '';
       var forced = new URLSearchParams(location.search).get('install-preview') === '1';
-      if (forced || (/Android/i.test(ua) && /Mobile/i.test(ua))) {
+      if (forced) { location.replace('install.html'); return; }
+
+      // Страховка для APK: localhost пропускает ТОЛЬКО install-редирект.
+      // Narrow-гейт ниже обязан выполняться и на localhost — иначе desktop-
+      // браузер, открытый на dev-сервере (127.0.0.1), никогда не увидит
+      // заглушку узкого окна.
+      if (!isLocal && /Android/i.test(ua) && /Mobile/i.test(ua)) {
         location.replace('install.html');
       }
     } catch (e) {
-      // Детекция не удалась — безопасная сторона: телефон получит install page.
-      location.replace('install.html');
+      // Детекция частично не удалась. Fail-closed только для Android:
+      // если UA прочитать не удалось вовсе — телефон не должен увидеть игру.
+      try {
+        var ua2 = navigator.userAgent || '';
+        if (/Android/i.test(ua2) || !ua2) location.replace('install.html');
+      } catch (e2) { location.replace('install.html'); }
+      return;
     }
+    // Узкое desktop-окно: решение принимает лоадер в конце body.
+    // matchMedia может отсутствовать (нестандартные окружения) — играем.
+    try {
+      window.__american8Narrow = function () {
+        return (window.innerWidth || 0) < 900
+          && !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      };
+      if (window.__american8Narrow()) {
+        window.__american8NarrowActive = true;
+        window.document?.documentElement?.classList?.add?.('gate-narrow');
+      }
+    } catch (e) { /* играем как раньше */ }
   })();
   </script>
 </head>
@@ -57,6 +105,17 @@
     <div class="rotate-icon"><i></i></div>
     <p class="rotate-title" data-i18n="rotate.title">Поверните устройство</p>
     <p class="rotate-sub" data-i18n="rotate.sub">American 8-Ball играется в горизонтальной ориентации</p>
+  </div>
+
+  <!-- Заглушка узкого desktop-окна (показывает лоадер, см. гейт в <head>;
+       тач-устройства и мобильные UA её никогда не видят) -->
+  <div id="narrow-stub" class="hidden" role="status">
+    <div class="narrow-card">
+      <h2 class="narrow-title" data-i18n="narrow.title">Окно слишком узкое</h2>
+      <p class="narrow-text" data-i18n="narrow.text">American 8-Ball требует окно шириной от 900&nbsp;px. Разверните окно шире — игра запустится автоматически.</p>
+      <p id="narrow-error" class="narrow-error hidden" data-i18n="narrow.error">Не удалось загрузить игру. Проверьте соединение и попробуйте ещё раз.</p>
+      <button id="narrow-retry" class="btn small hidden" type="button" data-i18n="narrow.retry">Повторить</button>
+    </div>
   </div>
 
   <div id="app">
@@ -151,6 +210,8 @@
          оверлеев, css/.menu-overlay). Логика — data-action в ui.js, как раньше. -->
     <div id="screen-menu" class="screen menu-overlay">
       <header class="mm-hero">
+        <img class="mm-logo" src="assets/images/alyona-logo.png" alt="Alyona Games"
+             width="1536" height="1024" decoding="async" fetchpriority="high">
         <h1 class="mm-title">AMERICAN <span>8-BALL</span></h1>
         <p class="mm-tagline" data-i18n="menu.tagline">Classic billiards experience</p>
       </header>
@@ -161,7 +222,7 @@
           <span class="mm-mode-sub" data-i18n="menu.practiceSub">Тренировка</span>
         </button>
         <button class="mm-mode" data-action="mode-vs">
-          <span class="mm-mode-title">VS COMPUTER</span>
+          <span class="mm-mode-title" data-i18n="menu.computer">VS КОМПЬЮТЕР</span>
           <span class="mm-mode-sub" data-i18n="menu.computerSub">Игра против компьютера</span>
         </button>
         <button class="mm-mode" data-action="mode-online">
@@ -171,30 +232,29 @@
       </nav>
 
       <div class="mm-secondary">
-        <!-- Переключатель языка: кнопка есть в HTML сразу (без пустого
-             контейнера и мигания); JS только обновляет код языка и строит
-             список из реестра i18n. Первый код выставляет inline-скрипт
-             ниже — синхронно, до первой отрисовки. -->
-        <div id="lang-switch" class="lang-switch">
-          <button id="lang-btn" class="lang-btn" type="button"
-                  aria-haspopup="listbox" aria-expanded="false" aria-label="Language">
-            <span id="lang-btn-code">RU</span>
-            <svg class="lang-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          </button>
-          <div id="lang-menu" class="lang-menu hidden" role="listbox" aria-label="Language"></div>
-        </div>
+        <!-- Переключатель языка: компактная циклическая кнопка RU ⇄ EN,
+             без выпадающего списка. JS обновляет флаг, код и aria-label из
+             реестра i18n; первый вид выставляет inline-скрипт ниже —
+             синхронно, до первой отрисовки. -->
+        <button id="lang-btn" class="lang-btn" type="button" aria-label="Language">
+          <span id="lang-btn-flag" class="lang-btn-flag" aria-hidden="true">🇷🇺</span>
+          <span id="lang-btn-code">RU</span>
+        </button>
         <script>
-        /* Код языка на кнопке до первого кадра: тот же порядок приоритетов,
+        /* Флаг и код языка до первого кадра: тот же порядок приоритетов,
            что в js/i18n.js detectLanguage (localStorage → язык браузера). */
         (function () {
           try {
             var stored = null;
             try { stored = localStorage.getItem('american8.lang'); } catch (e) {}
-            var known = { ru: 'RU', en: 'EN' };
+            var known = { ru: ['🇷🇺', 'RU'], en: ['🇬🇧', 'EN'] };
             var lang = (stored && known[stored])
-              || (/^ru\b/i.test((navigator.language || '')) ? 'RU' : 'EN');
-            var el = document.getElementById('lang-btn-code');
-            if (el) el.textContent = lang;
+              || (/^ru\b/i.test((navigator.language || '')) ? known.ru : known.en)
+              || known.en;
+            var f = document.getElementById('lang-btn-flag');
+            var c = document.getElementById('lang-btn-code');
+            if (f) f.textContent = lang[0];
+            if (c) c.textContent = lang[1];
           } catch (e) { /* остаётся разметка по умолчанию */ }
         })();
         </script>
@@ -384,6 +444,67 @@
 
   <script src="js/config.js"></script>
   <script src="js/pwa.js"></script>
-  <script type="module" src="js/main.js"></script>
+  <script type="module">
+    /* Точка входа. Гейт в <head> для узкого desktop-окна выставляет
+       __american8Narrow()/__american8NarrowActive. Лоадер управляет
+       состоянием «заглушка ↔ игра» при ЛЮБОМ изменении ширины:
+         < 900 px — заглушка, #app скрыт (html.gate-narrow);
+         >= 900 px — игра видима; main.js импортируется РОВНО ОДИН РАЗ
+         (booted-страж), повторная инициализация исключена.
+       Заглушка не скрывается до успешного импорта; при ошибке показывается
+       сообщение с кнопкой повтора. */
+    let booted = false;
+    let booting = false;
+    const stubEl = document.getElementById('narrow-stub');
+    const errorEl = document.getElementById('narrow-error');
+    const retryEl = document.getElementById('narrow-retry');
+
+    function isNarrow() {
+      try { return !!window.__american8Narrow(); }
+      catch { return false; }
+    }
+    function showStub() {
+      document.documentElement.classList.add('gate-narrow');
+      stubEl?.classList.remove('hidden');
+    }
+    function hideStub() {
+      document.documentElement.classList.remove('gate-narrow');
+      stubEl?.classList.add('hidden');
+      errorEl?.classList.add('hidden');
+      retryEl?.classList.add('hidden');
+    }
+    async function boot() {
+      if (booted || booting) return;
+      booting = true;
+      try {
+        // Заглушка остаётся видимой до успешного импорта; офлайн main.js
+        // отдаётся из precache Service Worker.
+        await import('./js/main.js');
+        booted = true;
+        if (!isNarrow()) hideStub();
+      } catch (err) {
+        // Ошибка импорта: показываем заглушку с сообщением и кнопкой повтора.
+        try {
+          const { init, applyDOM } = await import('./js/i18n.js');
+          await init();
+          applyDOM(document);
+        } catch { /* тексты остаются с fallback-значениями из HTML */ }
+        showStub();
+        errorEl?.classList.remove('hidden');
+        retryEl?.classList.remove('hidden');
+      } finally {
+        booting = false;
+      }
+    }
+    function sync() {
+      if (isNarrow()) showStub();       // <900: скрываем игру (даже запущенную)
+      else if (booted) hideStub();      // >=900: игра уже работает — показать
+      else boot();                      // первый запуск (или повтор после ошибки)
+    }
+    retryEl?.addEventListener('click', boot);
+    window.addEventListener('resize', sync);
+    if (window.__american8NarrowActive) showStub();
+    sync();
+  </script>
 </body>
 </html>

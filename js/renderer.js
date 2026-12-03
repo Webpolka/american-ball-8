@@ -1174,12 +1174,12 @@ export const Renderer = {
    *  - кратковременная подсказка «Шар N → Луза» рисуется на канвасе
    *    (без панелей), исчезает через ~2.5 с.
    */
-  renderCallShot(ctx, game, world, t, input) {
+  renderCallShot(ctx, game, world, now, input) {
     const pick = game.callPick ?? null;
     const call = game.manualCall ?? null;
     if (!pick && !call && !game.canCall?.()) return;
 
-    const pulse = 1 + 0.08 * Math.sin(t * 6);
+    const pulse = 1 + 0.08 * Math.sin(now * 6);
     const active = game.canCall?.() ?? false;
     const mouse = (!active || input?.charging) ? null
       : (input?.mouse?.inside ? input.mouse : null);
@@ -1231,7 +1231,7 @@ export const Renderer = {
         const isCalled = call?.pocketIndex === i;
         const isHover = pickingPocket && i === hoverPocket;
         const blink = pickingPocket
-          ? 0.5 + 0.32 * Math.sin(t * 4 + i * 1.3) : 0;
+          ? 0.5 + 0.32 * Math.sin(now * 4 + i * 1.3) : 0;
         const base = isCalled ? 1.3 * pulse : isHover ? 1.12 : 0.95;
         ctx.beginPath();
         ctx.arc(p.x, p.y, (p.r ?? 24) * base, 0, Math.PI * 2);
@@ -1258,10 +1258,10 @@ export const Renderer = {
       const key = `${call.ball}-${call.pocketIndex}`;
       if (this._callHintKey !== key) {
         this._callHintKey = key;
-        this._callHintUntil = t + 2.5;
+        this._callHintUntil = now + 2.5;
       }
-      if (t <= this._callHintUntil) {
-        const k = Math.min(1, (this._callHintUntil - t) / 0.6);
+      if (now <= this._callHintUntil) {
+        const k = Math.min(1, (this._callHintUntil - now) / 0.6);
         const pts = world.table.points;
         const cx = (pts[0].x + pts[2].x) / 2;
         const cy = pts[0].y - 55; // выше от поверхности стола (по ТЗ +20–30px)

@@ -125,96 +125,45 @@ export const UI = {
   },
 
   /**
-   * Переключатель языка в главном меню: компактная кнопка (код языка +
-   * шеврон) есть в HTML сразу, JS только обновляет её содержимое и строит
-   * список из реестра I18N.LANGUAGES — новый язык появляется сам, без
-   * правок UI и без пустого контейнера при первой отрисовке.
+   * Переключатель языка в главном меню: компактная циклическая кнопка
+   * (флаг + код языка, без выпадающего списка). JS обновляет её содержимое
+   * и aria-label из реестра I18n.LANGUAGES — новый язык появляется сам,
+   * без правок UI.
    */
   renderLanguageSwitch() {
     const btn = document.getElementById('lang-btn');
     const code = document.getElementById('lang-btn-code');
-    const menu = document.getElementById('lang-menu');
-    if (!btn || !menu) return;
+    const flag = document.getElementById('lang-btn-flag');
+    if (!btn && !code && !flag) return;
     const active = I18n.getLang();
     const meta = I18n.LANGUAGES.find((l) => l.code === active) ?? I18n.LANGUAGES[0];
     if (code) code.textContent = meta?.name ?? String(active ?? '').toUpperCase();
-    // пункты списка — один раз на состав реестра
-    if (menu.childElementCount !== I18n.LANGUAGES.length) {
-      menu.innerHTML = '';
-      for (const m of I18n.LANGUAGES) {
-        const opt = document.createElement('button');
-        opt.className = 'lang-option';
-        opt.type = 'button';
-        opt.dataset.lang = m.code;
-        opt.textContent = m.native;
-        // DOM-стабы тестов не реализуют setAttribute — не обязателен
-        if (typeof opt.setAttribute === 'function') {
-          opt.setAttribute('role', 'option');
-          opt.setAttribute('aria-label', m.native);
-        }
-        opt.addEventListener('click', () => {
-          this.audio?.click();
-          this.closeLangMenu();
-          I18n.setLang(m.code); // мгновенно, без перезагрузки
-        });
-        menu.appendChild(opt);
-      }
-    }
-    const opts = typeof menu.querySelectorAll === 'function'
-      ? menu.querySelectorAll('.lang-option') : [];
-    for (const opt of opts) {
-      const selected = opt.dataset.lang === active;
-      opt.classList.toggle('active', selected);
-      if (typeof opt.setAttribute === 'function') {
-        opt.setAttribute('aria-selected', String(selected));
-      }
+    if (flag) flag.textContent = meta?.flag ?? '';
+    // доступное название для screen reader: язык, в который переключим
+    if (btn && typeof btn.setAttribute === 'function') {
+      const next = this.nextLanguage();
+      btn.setAttribute('aria-label', next ? `Language: ${next.native}` : 'Language');
     }
   },
 
-  /** Открыть/закрыть список языков (кнопка-шеврон). */
+  /** Следующий язык реестра (циклический переключатель RU ⇄ EN). */
+  nextLanguage() {
+    const langs = I18n.LANGUAGES;
+    if (!langs.length) return null;
+    const idx = langs.findIndex((l) => l.code === I18n.getLang());
+    return langs[(idx + 1) % langs.length] ?? langs[0];
+  },
+
+  /** Клик по кнопке: циклическое переключение языка (мгновенно, без
+   *  перезагрузки; выбор сохраняется в localStorage внутри I18n.setLang). */
   bindLanguageSwitch() {
     const btn = document.getElementById('lang-btn');
-    const menu = document.getElementById('lang-menu');
-    if (!btn || !menu) return;
-    btn.addEventListener('click', (e) => {
-      e?.stopPropagation?.();
-      this.toggleLangMenu();
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      this.audio?.click();
+      const next = this.nextLanguage();
+      if (next) I18n.setLang(next.code);
     });
-    // клик вне переключателя закрывает список; Escape — тоже (с фокусом
-    // обратно на кнопке — доступность с клавиатуры). В DOM-стабах тестов
-    // document.addEventListener может отсутствовать.
-    if (typeof document.addEventListener === 'function') {
-      document.addEventListener('click', () => this.closeLangMenu());
-      document.addEventListener('keydown', (e) => {
-        if (e?.key === 'Escape' && !menu.classList.contains('hidden')) {
-          this.closeLangMenu();
-          btn.focus?.();
-        }
-      });
-    }
-  },
-
-  toggleLangMenu() {
-    const btn = document.getElementById('lang-btn');
-    const menu = document.getElementById('lang-menu');
-    if (!btn || !menu) return;
-    const wasHidden = menu.classList.contains('hidden');
-    menu.classList.toggle('hidden', !wasHidden); // был скрыт → показать
-    if (typeof btn.setAttribute === 'function') {
-      btn.setAttribute('aria-expanded', String(wasHidden));
-    }
-    document.getElementById('lang-switch')?.classList.toggle('open', wasHidden);
-  },
-
-  closeLangMenu() {
-    const btn = document.getElementById('lang-btn');
-    const menu = document.getElementById('lang-menu');
-    if (!btn || !menu) return;
-    menu.classList.add('hidden');
-    if (typeof btn.setAttribute === 'function') {
-      btn.setAttribute('aria-expanded', 'false');
-    }
-    document.getElementById('lang-switch')?.classList.remove('open');
   },
 
   /** Полноэкранный режим (кнопка ⛶ в HUD). Вход сопровождаем локом

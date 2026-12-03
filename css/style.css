@@ -188,6 +188,15 @@ h2::after {
 /* ── Заголовок ── */
 .mm-hero { text-align: center; }
 
+/* Логотип Alyona Games над названием игры. Оригинальный PNG с прозрачностью,
+   без подложек/рамок/фильтров — свечение и цвета сохранены самим файлом. */
+.mm-logo {
+  display: block;
+  width: clamp(120px, min(28vw, 30vh), 320px);
+  height: auto;
+  margin: 0 auto clamp(6px, 1.4vh, 16px);
+}
+
 .mm-title {
   font-size: clamp(26px, min(6vw, 11vh), 56px);
   font-weight: 800;
@@ -285,20 +294,15 @@ h2::after {
   gap: 10px;
 }
 
-/* ── Переключатель языка (главное меню): компактная кнопка + дропдаун.
-   Кнопка и код языка есть в HTML сразу — первой отрисовкой JS только
-   обновляет содержимое (без пустого контейнера и мигания) ── */
-.lang-switch {
-  position: relative;
-  display: inline-flex;
-}
-
+/* ── Переключатель языка (главное меню): компактная циклическая кнопка
+   «флаг + код» без выпадающего списка. Кнопка есть в HTML сразу — первой
+   отрисовкой JS только обновляет содержимое (без мигания) ── */
 .lang-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 40px;
-  padding: 8px 14px;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
   background: rgba(9, 14, 30, 0.45);
   border: 1px solid var(--ov-ghost-border);
   border-radius: 10px;
@@ -322,65 +326,15 @@ h2::after {
   outline-offset: 2px;
 }
 
-.lang-chevron {
-  width: 14px;
-  height: 14px;
-  transition: transform 0.18s ease;
-}
-
-.lang-switch.open .lang-chevron { transform: rotate(180deg); }
-
-/* Список языков: поверх интерфейса, размеров меню не меняет */
-.lang-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  min-width: 150px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 5px;
-  background: rgba(10, 16, 34, 0.96);
-  border: 1px solid var(--ov-ghost-border);
-  border-radius: 12px;
-  box-shadow: 0 14px 40px rgba(0, 0, 10, 0.55),
-    inset 0 1px 0 rgba(210, 230, 255, 0.05);
-  backdrop-filter: blur(10px);
-  z-index: 60;
-}
-
-.lang-option {
-  text-align: left;
-  padding: 8px 12px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-dim);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.lang-option:hover,
-.lang-option:focus-visible {
-  background: rgba(86, 232, 255, 0.08);
-  color: var(--text);
-  outline: none;
-}
-
-.lang-option.active {
-  color: var(--accent);
-  background: rgba(86, 232, 255, 0.1);
+.lang-btn-flag {
+  font-size: 14px;
+  line-height: 1;
 }
 
 /* Мобильный экран: переключатель остаётся компактным */
 @media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
-  .lang-btn { min-height: 32px; padding: 5px 11px; font-size: 11px; }
-  .lang-menu { min-width: 136px; }
-  .lang-option { padding: 7px 11px; font-size: 12px; }
+  .lang-btn { min-height: 32px; padding: 5px 10px; font-size: 11px; gap: 5px; }
+  .lang-btn-flag { font-size: 13px; }
 }
 
 .mm-ghost {
@@ -976,6 +930,202 @@ html.capacitor-native .fs-desktop-only { display: none !important; }
 }
 .settings-form select:hover { border-color: var(--border-bright); }
 
+/* ---------- Заглушка узкого desktop-окна (< 900px, pointer:fine+hover) ----------
+   Решение принимает гейт в <head> (html.gate-narrow) + лоадер main.js.
+   Показывается только на desktop с точным курсором: тач-устройства
+   (pointer:coarse) и мобильные UA её никогда не видят. Кнопки APK нет —
+   desktop играет в браузере. */
+
+/* пока гейт решил «узко» — игру не показываем и не запускаем */
+html.gate-narrow #app { display: none !important; }
+
+#narrow-stub {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--ov-bg);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+}
+#narrow-stub.hidden { display: none; }
+
+.narrow-card {
+  max-width: 460px;
+  padding: clamp(18px, 4vh, 32px) clamp(20px, 4vw, 36px);
+  text-align: center;
+  background: var(--ov-tile-bg);
+  border: 1px solid var(--ov-border);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(0, 0, 10, 0.55),
+    inset 0 1px 0 rgba(210, 230, 255, 0.05);
+  animation: mmIn 0.35s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+
+.narrow-title {
+  margin: 0 0 10px;
+  font-size: clamp(20px, 4vh, 28px);
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--text);
+}
+
+.narrow-text {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* Ошибка загрузки игры + кнопка повтора (скрыты до первой ошибки) */
+.narrow-error {
+  margin: 14px 0 0;
+  color: var(--accent-warm);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.narrow-error.hidden { display: none; }
+#narrow-retry { margin-top: 12px; }
+
+/* ---------- Кастомные dropdown-селекты настроек (desktop-only) ----------
+   Включаются js/fancy-select.js при (hover:hover)+(pointer:fine) и только
+   вне нативного Capacitor. Нативный <select> остаётся в DOM (источник
+   значения и обработчиков), виджет заменяет только его отображение. */
+
+.fancy-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 150px;
+}
+
+/* нативный селект внутри виджета скрыт визуально */
+.fancy-select .fs-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fs-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 12px;
+  background: linear-gradient(180deg, rgba(18, 26, 52, 0.92), rgba(10, 15, 32, 0.92));
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.fs-trigger:hover { border-color: var(--border-bright); }
+.fs-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fancy-select.open .fs-trigger {
+  border-color: rgba(86, 232, 255, 0.45);
+  box-shadow: 0 0 0 1px rgba(86, 232, 255, 0.18), 0 6px 18px rgba(0, 0, 8, 0.4);
+}
+
+.fs-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-caret {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--accent);
+  transition: transform 0.18s ease;
+}
+.fancy-select.open .fs-caret { transform: rotate(180deg); }
+
+/* Список: в открытом состоянии хостится в body (position:fixed к viewport),
+   поэтому не обрезается оверлеями; пока закрыт и внутри виджета — скрыт. */
+.fs-list {
+  position: fixed;
+  z-index: 200;
+  margin: 0;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  overflow-y: auto;
+  background: rgba(10, 16, 34, 0.97);
+  border: 1px solid rgba(86, 232, 255, 0.24);
+  border-radius: 10px;
+  box-shadow: 0 18px 44px rgba(0, 0, 10, 0.6),
+    inset 0 1px 0 rgba(210, 230, 255, 0.05);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+  transform-origin: top right;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.fs-list.closing { transition-duration: 0.14s; }
+.fs-list.open {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.fancy-select > .fs-list:not(.open) { display: none; }
+
+.fs-option {
+  padding: 7px 11px;
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.fs-option:focus { outline: none; }
+.fs-option:hover,
+.fs-option.active {
+  background: rgba(86, 232, 255, 0.09);
+  color: var(--text);
+}
+.fs-option.selected {
+  color: var(--accent);
+  background: rgba(86, 232, 255, 0.1);
+}
+.fs-option.selected::after {
+  content: '✓';
+  margin-left: 10px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-list, .fs-caret { transition: none; }
+}
+
+/* Страховка: на тач-устройствах виджет не показывается никогда — нативный
+   селект остаётся рабочим, даже если JS-детект дал сбой. */
+@media (pointer: coarse) {
+  .fancy-select .fs-trigger,
+  .fancy-select > .fs-list { display: none !important; }
+  .fancy-select .fs-native {
+    position: static;
+    width: auto;
+    height: auto;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 /* ---------- Онлайн-режим ---------- */
 
 .online-status {
@@ -1563,7 +1713,10 @@ kbd {
   border-radius: 11px;
 }
 
-@media (any-pointer: coarse) {
+/* Регуляторы — только на сенсорных устройствах с coarse primary pointer.
+   (any-pointer:coarse не используем: на тач-ноутбуке он true из-за
+   сенсорного экрана, хотя основной указатель — мышь.) */
+@media (pointer: coarse) {
   .joystick { display: block; }
 }
 
