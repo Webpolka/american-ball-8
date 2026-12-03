@@ -245,25 +245,107 @@ resize();
 window.addEventListener('resize', resize);
 
 // Игровой цикл: физика на фиксированном шаге внутри game.update.
+//
+// Фоновая вкладка: requestAnimationFrame замирает (браузер не рисует
+// невидимое), поэтому цикл ведут ТРИ источника тиков — rAF (видимая
+// вкладка), Web Worker (его setInterval браузер в фоне не троттлит) и
+// страничный setInterval-фолбэк (в фоне троттлится до ~1 c, но не замирает
+// совсем — страховка для Firefox/Safari). Все источники разбирают одно и
+// то же реальное время через общий last: кто первый сработал, тот и шагнул —
+// двойного счёта нет. Игра, таймер хода и звуки продолжаются, пока вкладка
+// открыта; источник истины по-прежнему сервер (state:sync), локальная
+// симуляция лишь не даёт таймеру/физике замереть между sync'ами.
 let last = performance.now();
 let frameFailed = false;
-function frame(now) {
-  // одна ошибка кадра не должна «вешать» игру бесконечным спамом в консоль:
-  // кадр пропускается, ошибка логируется один раз
-  if (frameFailed) { requestAnimationFrame(frame); return; }
-  try {
-    tick(now);
-  } catch (e) {
+const BG_TICK_MS = 100; // период фоновых тиков
+const MAX_STEP = 0.05;  // максимальный шаг симуляции, с
+const MAX_CATCHUP = 5;  // предел догона после глубокого сна устройства, с
+
+try {
+  const bgWorker = new Worker(URL.createObjectURL(new Blob(
+    [`setInterval(function(){postMessage(0)},${BG_TICK_MS});`],
+    { type: 'text/javascript' },
+  )));
+  bgWorker.onmessage = tickFromTimer;
+  bgWorker.unref?.(); // Node-тесты: воркер не держит процесс
+} catch { /* Worker недоступен — остаются rAF и страничный интервал */ }
+setInterval(tickFromTimer, BG_TICK_MS)?.unref?.();
+
+// rAF-цепочка (только видимая вкладка): перерегистрирует сама себя ровно
+// один раз за кадр — таймерные тики в неё не вмешиваются.
+function loopRaf(now) {
+  if (!frameFailed) {
+    try { tick(now); } catch (e) {
+      frameFailed = true;
+      console.error('[American 8-Ball] Ошибка игрового кадра:', e);
+    }
+  }
+  requestAnimationFrame(loopRaf);
+}
+
+// Тик от таймера (worker/интервал): без перерегистрации rAF.
+function tickFromTimer() {
+  if (frameFailed) return;
+  try { tick(performance.now()); } catch (e) {
     frameFailed = true;
     console.error('[American 8-Ball] Ошибка игрового кадра:', e);
   }
-  requestAnimationFrame(frame);
 }
 
 function tick(now) {
-  const dt = Math.min((now - last) / 1000, 0.1); // защита от вкладки в фоне
+  let elapsed = (now - last) / 1000;
   last = now;
+  if (elapsed <= 0) return; // тик уже поглощён другим источником
+  // Догоняем реальное время порциями ≤ MAX_STEP: таймеры и физика идут в
+  // темпе реального времени даже в фоновой вкладке. После глубокого сна
+  // (экран выключен, ОС заморозила вкладку) догон ограничен MAX_CATCHUP —
+  // дальше состояние подтянет авторитетный state:sync сервера.
+  if (elapsed > MAX_CATCHUP) elapsed = MAX_CATCHUP;
+  do {
+    const dt = Math.min(elapsed, MAX_STEP);
+    elapsed -= dt;
+    stepGame(dt);
+  } while (elapsed > 1e-6);
 
+  if (document.hidden) {
+    // В фоне не рисуем (не видно); канвас помечен устаревшим — первый rAF
+    // после возвращения перерисует его.
+    Renderer.invalidate();
+  } else {
+    Renderer.render(activeGame, Input);
+  }
+
+  // Курсор Ball-in-Hand: собственная SVG-рука (css-классы #game-canvas):
+  // открытая ладонь при наведении/перемещении, сжатый захват при зажатой
+  // кнопке (в т.ч. когда биток ещё не подтверждён на недопустимой позиции).
+  // Точка хвата курсора совпадает с центром битка. В обычном прицеливании
+  // курсор не трогаем; на сенсорных экранах класса не будет (mouse.inside
+  // не выставляется касаниями).
+  {
+    const placingHover = activeGame.placing && Input.mouse.inside;
+    const want = !placingHover ? '' : (Input.charging ? 'cue-closed' : 'cue-open');
+    if (canvas._cueCursorClass !== want) {
+      canvas.classList.remove('cue-open', 'cue-closed');
+      if (want) canvas.classList.add(want);
+      canvas._cueCursorClass = want;
+    }
+    // Тач-версия руки Ball-in-Hand: CSS-курсор на сенсорном экране не виден
+    // (mouse.inside не выставляется касаниями), поэтому рука рисуется на
+    // канвасе. Пока палец на экране — сжатый захват у пальца, без пальца —
+    // открытая ладонь у битка (подсказка «биток можно перемещать»).
+    if (activeGame.placing && isCoarsePointer() && activeGame.world) {
+      const t = activeGame._cueTouch ?? null;
+      Renderer.cueHandHint = t
+        ? { x: t.x, y: t.y, closed: true }
+        : { x: activeGame.world.balls[0].x, y: activeGame.world.balls[0].y, closed: false };
+    } else {
+      Renderer.cueHandHint = null;
+    }
+  }
+}
+
+/** Один шаг симуляции: логика игры, события физики → звук, HUD. */
+function stepGame(dt) {
   activeGame.update(dt, Input);
   Input.updateJoystickDOM('left');
   Input.updateJoystickDOM('right');
@@ -281,26 +363,22 @@ function tick(now) {
     activeGame.world.events.length = 0;
   }
 
-  Renderer.render(activeGame, Input);
   if (activeGame.state === 'play') UI.updateHUD();
-
-  // Курсор Ball-in-Hand: собственная SVG-рука (css-классы #game-canvas):
-  // открытая ладонь при наведении/перемещении, сжатый захват при зажатой
-  // кнопке (в т.ч. когда биток ещё не подтверждён на недопустимой позиции).
-  // Точка хвата курсора совпадает с центром битка. В обычном прицеливании
-  // курсор не трогаем; на сенсорных экранах класса не будет (mouse.inside
-  // не выставляется касаниями).
-  {
-    const placingHover = activeGame.placing && Input.mouse.inside;
-    const want = !placingHover ? '' : (Input.charging ? 'cue-closed' : 'cue-open');
-    if (canvas._cueCursorClass !== want) {
-      canvas.classList.remove('cue-open', 'cue-closed');
-      if (want) canvas.classList.add(want);
-      canvas._cueCursorClass = want;
-    }
-  }
 }
-requestAnimationFrame(frame);
+
+// Возврат во вкладку: канвас уже помечен устаревшим (invalidate в фоне);
+// принудительно актуализируем HUD и возобновляем звук, если браузер
+// приостановил контекст (политика автоплея), — до unlock'а жестом звук
+// в любом случае не играл.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  Renderer.invalidate();
+  try {
+    if (Audio._unlocked && Audio.ctx && Audio.ctx.state === 'suspended'
+        && Audio.ctx.resume) Audio.ctx.resume();
+  } catch { /* политика автоплея — вернётся по следующему жесту */ }
+});
+requestAnimationFrame(loopRaf);
 
 // QA-хук для автоматических визуальных тестов (tests/*.html)
 window.LBH = {

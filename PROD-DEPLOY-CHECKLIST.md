@@ -1,17 +1,24 @@
 # Prod-deploy checklist: Android App Delivery
 
 > Чек-лист выкатки install page + APK-раздачи на blogeru.de5.net.
-> Статус: код в репо готов и проверен локально; на сервере ничего не применено.
-> Дополнить/отметить выполненное по мере прохождения.
+> Статус (обновлено перед релизом 3.0.0): install page и nginx-gate на
+> проде РАБОТАЮТ (проверено владельцем в браузере телефона). Веб-версия
+> обновляется `billiard-deploy.sh update`; APK 3.0.0 собран и ждёт публикации.
+> Полная эксплуатационная шпаргалка — HELP.md, архитектура — ARCHITECTURE.md.
 
 ## 1. Код на сервер
-- [ ] Закоммитить и запушить текущие изменения (client gate, install.html, sw.js v2,
-      billiard-deploy.sh: sync_apk + nginx-шаблон + latest.json)
-- [ ] На сервере: `cd /opt/american-8-ball && sudo -u <run_user> git pull` (или через
-      `billiard-deploy.sh update` — update nginx не трогает, безопасно)
-- [ ] Проверить, что `install.html` доехал в `/var/www/blogeru.de5.net/`
+- [x] (выполнено ранее) client gate, install.html, nginx-шаблон, latest.json
+- [ ] На сервере: `cd /opt/american-8-ball && sudo bash billiard-deploy.sh update`
+      (nginx не трогает)
+- [ ] ⚠️ ПОСЛЕ update — `sudo systemctl restart american-8-ball` (Node держит
+      старый код в памяти) и проверить `grep serverUrl js/config.js` → wss://
+- [ ] ⚠️ nginx root = `/opt/american-8-ball` (НЕ /var/www): статика и
+      `download/` должны быть доступны в ЭТОМ каталоге — при расхождении
+      сделать зеркало (см. HELP.md)
 
-## 2. Правка живого nginx (вручную, в SSH-сессии)
+## 2. Правка живого nginx — ВЫПОЛНЕНА ранее (gate работает).
+Повторно не применять; на случай отката — бэкап conf + инструкция в HELP.md.
+Исходная инструкция:
 - [ ] Бэкап: `cp /etc/nginx/sites-available/blogeru.de5.net.conf{,.bak-$(date +%F)}`
 - [ ] Добавить в файл (ОБА блока :80 и :443 — certbot уже дописал ssl):
       - map-ы `$ua_android / $ua_mobile / $ua_webview / $android_phone`

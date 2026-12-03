@@ -29,6 +29,7 @@ import { NetClient, DEFAULT_SERVER_URL } from './client.js';
 import { MSG } from './protocol.js';
 import { PHYSICS_DT, MAX_SPEED, updateWorld, isSettled } from '../physics.js';
 import { t } from '../i18n.js';
+import { Storage } from '../storage.js';
 
 export const ONLINE_STATUS = {
   OFFLINE: 'offline',       // не подключён
@@ -72,6 +73,7 @@ export class OnlineGame extends EightBallGame {
       error: null,
       playerName,
       peerName: null,
+      roster: null,        // [{ id, name, index }] — реальные имена из room:joined/match:start
     };
     // ── состояние реплея удара (детерминированная локальная визуализация) ──
     this._replay = null;          // { shotId, elapsed, steps, done, age, pendingAt, pendingSync, pendingOver }
@@ -113,12 +115,15 @@ export class OnlineGame extends EightBallGame {
   }
 
   /**
-   * Имя для HELLO: явное (задано тестами/режимом) или локализованное
-   * «Игрок»/«Player» НА МОМЕНТ отправки — переключение языка без
-   * перезагрузки меняет и имя, которое увидит соперник в лобби.
+   * Имя для HELLO: явное (задано тестами/режимом) → сохранённое в
+   * localStorage (экран настроек / одноразовое окно первого запуска) →
+   * локализованное «Игрок»/«Player» НА МОМЕНТ отправки — переключение
+   * языка без перезагрузки меняет и имя, которое увидит соперник в лобби.
    */
   _helloName() {
-    return this.net.playerName ?? t('practice.playerName');
+    return this.net.playerName
+      ?? Storage.getPlayerName?.()
+      ?? t('practice.playerName');
   }
 
   /** Пока намерение удара в пути — прицеливание заблокировано. */
@@ -186,6 +191,7 @@ export class OnlineGame extends EightBallGame {
     this._setStatus(ONLINE_STATUS.OFFLINE); // canAct() = false сразу
     this.net.roomId = null;
     this.net.peerName = null;
+        this.net.roster = null;
     this.onNotice?.(t('connection.connLost'));
     // временные состояния текущего удара: без сброса isAiming остаётся
     // заблокированным (_awaitingShot) и реплей зависает
@@ -220,6 +226,7 @@ export class OnlineGame extends EightBallGame {
       case MSG.ROOM_JOINED:
         this.net.roomId = msg.roomId;
         this.net.myIndex = 1;
+        this.net.roster = msg.players ?? null;
         this.net.peerName = msg.players?.[0]?.name ?? null;
         this._setStatus(ONLINE_STATUS.LOBBY);
         break;
@@ -230,6 +237,7 @@ export class OnlineGame extends EightBallGame {
         const byId = players.findIndex((p) => p.id != null && p.id === this.net.playerId);
         const pos = byId >= 0 ? byId : (this.net.myIndex ?? 0);
         this.net.myIndex = players[pos]?.index ?? pos;
+        this.net.roster = players.length ? players : this.net.roster;
         this.net.peerName = players[1 - this.net.myIndex]?.name ?? this.net.peerName;
         // счёт серии приходит с каждым стартом партии (сохраняется при реванше)
         this.series = Array.isArray(msg.series) ? msg.series : this.series;
@@ -384,6 +392,7 @@ export class OnlineGame extends EightBallGame {
         this._clearPeerCue();  // и его рука тоже
         const who = this.net.peerName ?? t('computer.remoteName');
         this.net.peerName = null;
+        this.net.roster = null;
         this.onNotice?.(t('connection.peerLeft', { name: who.toUpperCase() }));
         if (this._peerLeftTimer) clearTimeout(this._peerLeftTimer);
         if (this.state === 'play') {
@@ -587,6 +596,7 @@ export class OnlineGame extends EightBallGame {
     this.client.send({ type: MSG.LEAVE });
     this.net.roomId = null;
     this.net.peerName = null;
+        this.net.roster = null;
     this._replay = null;
     this._awaitingShot = false;
     this._inFlightShotId = null;
@@ -614,6 +624,7 @@ export class OnlineGame extends EightBallGame {
     this.client.close();
     this.net.roomId = null;
     this.net.peerName = null;
+        this.net.roster = null;
     // реестр лобби устарел (соединение закрыто) — чистое состояние
     this.lobby = {
       rooms: [], page: 1, totalPages: 1, total: 0,
@@ -1161,9 +1172,20 @@ export class OnlineGame extends EightBallGame {
     return super.resolveDecision(action);
   }
 
-  /** Имена игроков для HUD. */
+  /**
+   * Имена игроков для HUD: реальные имена ОБОИХ участников из авторитетного
+   * roster сервера (одинаковые разрешены). Фолбэк: своё — из хранилища,
+   * чужое — peerName, затем «Игрок»/«Player». Никаких «Вы»/«Ты», когда
+   * реальные имена доступны.
+   */
   playerName(idx) {
-    if (idx === this.net.myIndex) return t('multiplayer.you');
-    return this.net.peerName ?? t('computer.remoteName');
+    const fromRoster = this.net.roster?.find((p) => p.index === idx)?.name;
+    if (fromRoster) return fromRoster;
+    if (idx === this.net.myIndex) {
+      return this.net.playerName
+        ?? Storage.getPlayerName?.()
+        ?? t('practice.playerName');
+    }
+    return this.net.peerName ?? t('practice.playerName');
   }
 }

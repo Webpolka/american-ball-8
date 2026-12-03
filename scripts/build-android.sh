@@ -48,7 +48,7 @@ do_staging() {
   mkdir -p www/js
   # install.html — страница установки для Android phone browser (гейт в
   # index.html ведёт на неё); в APK она не нужна, но безвредна.
-  cp index.html install.html manifest.webmanifest sw.js www/
+  cp index.html install.html manifest.webmanifest sw.js favicon.ico www/
   cp -r css assets www/
   # Языковые словари i18n (locales/*.json) — входят в APK автоматически.
   cp -r locales www/

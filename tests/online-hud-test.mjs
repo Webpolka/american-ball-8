@@ -183,14 +183,14 @@ console.log('G1. Открытый стол до назначения групп'
     JSON.stringify([hudA.balls0.length, hudA.balls1.length]));
   check('G1: активная сторона — бьющий (игрок 0)',
     hudA.active0 === true && hudA.active1 === false);
-  check('G1: имена сторон (Вы / Боря с точки зрения Олы)',
-    name0.textContent === 'Вы' && name1.textContent === 'Боря',
+  check('G1: имена сторон (Ола / Боря — реальные имена из roster)',
+    name0.textContent === 'Ола' && name1.textContent === 'Боря',
     `${name0.textContent} | ${name1.textContent}`);
   const hudB = hudOf(gb);
   check('G1: у Бори то же нейтральное состояние',
     hudB.balls0.length === 7 && hudB.balls1.length === 7);
-  check('G1: имена у Бори (Ола / Вы)',
-    name0.textContent === 'Ола' && name1.textContent === 'Вы',
+  check('G1: имена у Бори (Ола / Боря)',
+    name0.textContent === 'Ола' && name1.textContent === 'Боря',
     `${name0.textContent} | ${name1.textContent}`);
 }
 
@@ -256,7 +256,7 @@ console.log('G4. Смена хода без перестановки сторо�
   check('G4: подсветка перешла к активному игроку (Боря)',
     after.active1 === true && after.active0 === false);
   check('G4: имена сторон не поменялись',
-    name0.textContent === 'Вы' && name1.textContent === 'Боря');
+    name0.textContent === 'Ола' && name1.textContent === 'Боря');
 }
 
 // ---------- G6. Восьмёрка после расчистки группы ----------

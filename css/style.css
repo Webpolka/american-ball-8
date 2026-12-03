@@ -930,6 +930,48 @@ html.capacitor-native .fs-desktop-only { display: none !important; }
 }
 .settings-form select:hover { border-color: var(--border-bright); }
 
+/* Текстовое поле имени — в одном стиле с селектами настроек: та же
+   высота (28px контент + паддинги), рамки, скругления и цвета; текст
+   внутри выровнен и не прилипает к краям */
+.settings-form input[type="text"] {
+  background: rgba(10, 15, 32, 0.9);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  min-width: 0;
+  width: 140px;
+  max-width: 100%;
+  text-align: left;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.settings-form input[type="text"]:hover { border-color: var(--border-bright); }
+.settings-form input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent, #56e8ff);
+  box-shadow: 0 0 0 2px rgba(86, 232, 255, 0.22);
+}
+.settings-form input[type="text"]::placeholder { color: var(--text-dim); }
+/* Мобильные экраны: крупнее к контуру пальца; 16px — без авто-зума iOS */
+@media (pointer: coarse) {
+  .settings-form input[type="text"] {
+    font-size: 16px;
+    padding: 9px 12px;
+    width: 160px;
+  }
+}
+
+/* Нативные селекты (помощь прицеливания, качество графики) на мобильных:
+   системная стрелка прижималась к правой стенке — резервируем справа
+   место, стрелка встаёт левее края; работа нативного списка не затронута */
+@media (pointer: coarse) {
+  .settings-form select {
+    padding-right: 30px;
+  }
+}
+
 /* ---------- Заглушка узкого desktop-окна (< 900px, pointer:fine+hover) ----------
    Решение принимает гейт в <head> (html.gate-narrow) + лоадер main.js.
    Показывается только на desktop с точным курсором: тач-устройства
@@ -1141,7 +1183,8 @@ html.gate-narrow #app { display: none !important; }
 .online-status[data-status="lobby"],
 .online-status[data-status="playing"] { color: var(--accent); }
 
-#online-room {
+#online-room,
+#name-prompt-input {
   background: rgba(10, 15, 32, 0.9);
   color: var(--text);
   border: 1px solid var(--border);
@@ -1153,7 +1196,24 @@ html.gate-narrow #app { display: none !important; }
   width: 180px;
   text-align: center;
 }
-#online-room:focus { outline: none; border-color: var(--border-bright); }
+#online-room:focus,
+#name-prompt-input:focus { outline: none; border-color: var(--border-bright); }
+/* Имя читается как есть: без uppercase и разрядки кода комнаты */
+#name-prompt-input {
+  letter-spacing: normal;
+  text-transform: none;
+  width: 220px;
+}
+
+/* Одноразовое окно имени (первый запуск): тот же оверлей-стиль, текст
+   по центру без прокрутки */
+#name-prompt .name-prompt-text {
+  color: var(--text-dim);
+  font-size: 15px;
+  text-align: center;
+  max-width: 380px;
+  margin: 0;
+}
 
 /* Экран онлайн: полноэкранный оверлей. Прокручивается ТОЛЬКО список комнат
    (сам экран — overflow: hidden). Структура: заголовок → статус → поиск →
@@ -1660,8 +1720,10 @@ kbd {
 /* Регуляторы сдвинуты от краёв (~полсантиметра на телефоне, чтобы левый
    джойстик меньше накрывал стол) с учётом safe-area */
 /* 44px: вне зоны системных жестов по краям (realme UI: левый край — яркость,
-   правый — громкость в полноэкранном режиме). Веб эти жесты перехватить не может. */
-#joy-left  { left:  calc(44px + env(safe-area-inset-left, 0px)); }
+   правый — громкость в полноэкранном режиме). Веб эти жесты перехватить не может.
+   Левый регулятор дополнительно сдвинут на 5 мм левее (к краю) по решению
+   пользователя; правый — в базовом положении. */
+#joy-left  { left:  calc(44px - 5mm + env(safe-area-inset-left, 0px)); }
 #joy-right { right: calc(44px + env(safe-area-inset-right, 0px)); }
 
 /* Правый регулятор — вертикальный ползунок силы */
@@ -1832,3 +1894,40 @@ kbd {
 /* Универсальный скрытый класс: страховка для любых элементов, которым
    JS добавляет .hidden (все специфичные правила выше остаются в силе). */
 .hidden { display: none !important; }
+
+/* ─────────────────── Capacitor APK: экран от края до края ───────────────────
+ * Нативное приложение всегда immersive-fullscreen (MainActivity:
+ * LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES + immersive sticky), системных
+ * панелей нет. В landscape env(safe-area-inset-left/right) равен ширине
+ * выреза камеры и сдвигает контент, обнажая полосу фона у камеры. В браузере
+ * и PWA эти отступы нужны (панели/вырез) — правила действуют ТОЛЬКО под
+ * html.capacitor-native (класс ставит gate в index.html). Значения повторяют
+ * базовые clamp-компоненты без env()-добавок. */
+html.capacitor-native .overlay {
+  padding:
+    clamp(14px, 3.2vh, 32px)
+    clamp(20px, 4vw, 56px)
+    clamp(12px, 2.6vh, 26px);
+  padding-left: clamp(20px, 4vw, 56px);
+  padding-right: clamp(20px, 4vw, 56px);
+}
+html.capacitor-native .menu-overlay {
+  padding:
+    clamp(14px, 3.5vh, 36px)
+    clamp(20px, 4vw, 56px)
+    clamp(12px, 3vh, 30px);
+  padding-left: clamp(20px, 4vw, 56px);
+  padding-right: clamp(20px, 4vw, 56px);
+}
+html.capacitor-native #screen-online {
+  padding-top: clamp(12px, 2.2vh, 22px);
+  padding-bottom: clamp(12px, 2.2vh, 22px);
+  padding-left: clamp(12px, 2vw, 32px);
+  padding-right: clamp(12px, 2vw, 32px);
+}
+html.capacitor-native #room-badge {
+  right: 5mm;
+  bottom: 5mm;
+}
+html.capacitor-native #joy-left  { left: calc(44px - 5mm); }
+html.capacitor-native #joy-right { right: 44px; }

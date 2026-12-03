@@ -44,6 +44,7 @@ import {
 } from './rules.js';
 import { STICK_DEAD, STICK_ROT_SPEED, STICK_GAMMA } from '../input.js';
 import { t } from '../i18n.js';
+import { Storage } from '../storage.js';
 
 const PULL_DEADZONE = 12;   // те же калибровки, что прежде
 const PULL_MAX = 260;
@@ -719,12 +720,15 @@ export class EightBallGame {
     return true;
   }
 
-  /** Имя игрока для HUD (переопределяется режимами). */
+  /**
+   * Имя игрока для HUD (переопределяется режимами). Человек — сохранённое
+   * имя (american8_player_name), иначе «Игрок»; бот — «Компьютер».
+   */
   playerName(idx) {
     const p = this.players[idx] ?? 'human';
-    return p === 'bot' ? t('computer.playerName')
-      : p === 'remote' ? t('computer.remoteName')
-        : t('computer.playerNamed', { n: idx + 1 });
+    if (p === 'bot') return t('computer.playerName');
+    if (p === 'remote') return t('computer.remoteName');
+    return Storage.getPlayerName?.() ?? t('practice.playerName');
   }
 
   /** Текст статуса для HUD (с точки зрения ЛОКАЛЬНОГО игрока). */
@@ -762,13 +766,19 @@ export class EightBallGame {
       if (e.pointerType !== 'touch' || !this.placing) return;
       const p = input.designFromClient(e.clientX, e.clientY);
       this.previewCue(p.x, p.y);
+      // Позиция пальца для канвас-руки Ball-in-Hand: CSS-курсор на сенсоре
+      // не виден, рука рисуется в render() (renderer.cueHandHint).
+      this._cueTouch = { x: p.x, y: p.y };
     };
     canvas.addEventListener('pointerdown', move);
     canvas.addEventListener('pointermove', move);
-    canvas.addEventListener('pointerup', (e) => {
-      if (e.pointerType !== 'touch' || !this.placing) return;
-      this.confirmCue();
-    });
+    const end = (e) => {
+      if (e.pointerType !== 'touch') return;
+      if (this.placing) this.confirmCue();
+      this._cueTouch = null; // палец убрали — рука снова открытая (у битка)
+    };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
     // Call Shot на сенсорном экране: касание шара выбирает его, касание
     // лузы (при выбранном шаре) завершает объявление; остальной стол —
     // обычное управление

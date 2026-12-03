@@ -29,7 +29,7 @@ import { RoomSession } from './session.js';
 // код комнаты: 4 символа без похожих (I, O, 0, 1)
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 4;
-const MAX_NAME = 32;
+const MAX_NAME = 16; // клиент шлёт имена ≤16 символов — сервер зеркалит лимит
 
 // статусы публичной комнаты (реестр лобби)
 export const ROOM_STATUS = {
@@ -63,7 +63,9 @@ function makeRoomCode(taken) {
 
 function sanitizeName(raw) {
   if (typeof raw !== 'string') return 'Игрок';
-  const name = raw.trim().slice(0, MAX_NAME);
+  // trim + управляющие символы в мусор (защита от подмены имени нечитаемым
+  // вводом) + жёсткий лимит 16; пустое/некорректное → «Игрок»
+  const name = raw.trim().replace(/[\u0000-\u001F\u007F]/g, '').slice(0, MAX_NAME);
   return name || 'Игрок';
 }
 

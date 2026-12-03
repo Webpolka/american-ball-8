@@ -8,7 +8,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#080e20">
   <link rel="icon" type="image/png" href="assets/icons/icon-192.png">
-  <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+  <link rel="icon" sizes="any" href="favicon.ico">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/style.css">
   <script>
   /* ── Android App Delivery gate ──────────────────────────────────────────
@@ -348,6 +349,9 @@
     <div id="screen-settings" class="screen overlay hidden">
       <h2 data-i18n="settings.title">НАСТРОЙКИ</h2>
       <div class="settings-form">
+        <label><span data-i18n="settings.playerName">Ваше имя</span>
+          <input type="text" id="set-playername" maxlength="16" autocomplete="off">
+        </label>
         <label><span data-i18n="settings.volume">Громкость</span>
           <input type="range" id="set-volume" min="0" max="100" value="80">
         </label>
@@ -391,6 +395,19 @@
       <h2 data-i18n="about.title">ОБ ИГРЕ</h2>
       <p class="about-text" data-i18n-html="about.text"></p>
       <button class="btn small" data-action="back-to-menu" data-i18n="about.back">НАЗАД</button>
+    </div>
+
+    <!-- Одноразовое окно имени (первый запуск; показывает ui.js по флагу
+         playerNamePromptShown в localStorage). Не блокирует игру: закрывается
+         любой из двух кнопок, повторно автоматически не появляется. -->
+    <div id="name-prompt" class="screen overlay hidden">
+      <h2 data-i18n="namePrompt.title">Как вас называть?</h2>
+      <p class="name-prompt-text" data-i18n="namePrompt.text">Укажите имя, которое будут видеть другие игроки в мультиплеере. Это необязательно</p>
+      <input type="text" id="name-prompt-input" maxlength="16" autocomplete="off">
+      <nav class="menu">
+        <button class="btn menu-btn" data-action="name-save" data-i18n="namePrompt.save">Сохранить</button>
+        <button class="btn small" data-action="name-later" data-i18n="namePrompt.later">Позже</button>
+      </nav>
     </div>
 
     <!-- Пауза -->

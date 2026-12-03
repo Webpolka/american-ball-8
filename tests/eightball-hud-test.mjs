@@ -140,8 +140,8 @@ check('H3 до групп: 7 нейтральных точек у Игрока 1
 check('H3 до групп: 7 нейтральных точек у Игрока 2',
   ballsRow1.children.length === 7 && ballsRow1.children.every?.((d) => d.className.includes('neutral')),
   String(ballsRow1.children.length));
-check('H3 имена игроков в плашках',
-  name0.textContent === 'Игрок 1' && name1.textContent === 'Игрок 2',
+check('H3 имена игроков в плашках (сохранённое имя; без него — «Игрок»)',
+  name0.textContent === 'Игрок' && name1.textContent === 'Игрок',
   `${name0.textContent}|${name1.textContent}`);
 
 // ---------- H4: активный игрок — зелёная рамка (класс active) ----------
@@ -187,7 +187,7 @@ UI.updateHUD();
 check('H7b активен Игрок 2',
   plate1.classList.contains('active') && !plate0.classList.contains('active'));
 check('H7b плашки на своих местах (имена не поменялись)',
-  name0.textContent === 'Игрок 1' && name1.textContent === 'Игрок 2');
+  name0.textContent === 'Игрок' && name1.textContent === 'Игрок');
 
 // ---------- H7c: таймер хода в HUD ----------
 const timerNum = el('turn-timer-num');

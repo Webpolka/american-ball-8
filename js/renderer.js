@@ -865,6 +865,9 @@ export const Renderer = {
     this.renderBallShadows(ctx, world, game);
     // скин шаров: все режимы v2 — American 8-Ball (классические цвета)
     this.renderBalls(ctx, world, 'eb', game);
+    // Своя рука при размещении битка на таче (ball in hand): поверх шаров,
+    // hotspot «хватает» биток; на десктопе cueHandHint = null (там CSS-курсор)
+    if (this.cueHandHint) this.renderLocalCueHand(ctx, this.cueHandHint);
     // Call Shot: выбор шара/лузы на столе, подсветка объявления, hover
     this.renderCallShot(ctx, game, world, t, input);
     this.drawParticles(ctx, dt);
@@ -1157,6 +1160,41 @@ export const Renderer = {
     ctx.globalAlpha = 0.55;
     ctx.filter = 'grayscale(1)'; // серая — сразу отличается от своей руки
     ctx.drawImage(img, pc.rx - 24, pc.ry - 29, 48, 48);
+    ctx.restore();
+  },
+
+  // ---------- Своя рука при размещении битка на сенсорном экране ----------
+
+  /** CSS-курсор Ball-in-Hand на таче не виден (mouse.inside не ставится
+   *  касаниями) — руку рисуем на канвасе. main.js каждый кадр кладёт сюда
+   *  { x, y, closed } либо null (вне размещения / десктоп). */
+  cueHandHint: null,
+
+  _localHandImgs: null,
+
+  /** Те же SVG, что у CSS-курсора (hand-open.svg / hand-closed.svg). */
+  _localHand(name) {
+    if (this._localHandImgs === null && typeof Image !== 'undefined') {
+      const open = new Image();
+      open.src = 'assets/cursors/hand-open.svg';
+      const closed = new Image();
+      closed.src = 'assets/cursors/hand-closed.svg';
+      this._localHandImgs = { open, closed };
+    }
+    return this._localHandImgs?.[name] ?? null;
+  },
+
+  /**
+   * Полноцветная рука над битком: открытая ладонь — подсказка «биток можно
+   * двигать» (у позиции битка), сжатый захват — пока палец на экране. Тот же
+   * размер (48px) и hotspot (24 29), что у десктопного курсора: точка хвата
+   * совпадает с центром битка.
+   */
+  renderLocalCueHand(ctx, hint) {
+    const img = this._localHand(hint.closed ? 'closed' : 'open');
+    if (!img || !img.complete || !img.naturalWidth) return; // SVG ещё грузится
+    ctx.save();
+    ctx.drawImage(img, hint.x - 24, hint.y - 29, 48, 48);
     ctx.restore();
   },
 

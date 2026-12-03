@@ -102,7 +102,8 @@
     "aimFull": "Full",
     "aimLine": "Line only",
     "aimOff": "Off",
-    "back": "BACK"
+    "back": "BACK",
+    "playerName": "Your name"
   },
   "pause": {
     "title": "PAUSED",
@@ -231,5 +232,11 @@
     "text": "American 8-Ball needs a window at least 900 px wide. Make the window wider — the game will start automatically.",
     "error": "Failed to load the game. Check your connection and try again.",
     "retry": "Retry"
+  },
+  "namePrompt": {
+    "title": "What should we call you?",
+    "text": "Enter the name other players will see in multiplayer. This is optional",
+    "save": "Save",
+    "later": "Later"
   }
 }

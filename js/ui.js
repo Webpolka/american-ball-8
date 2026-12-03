@@ -5,7 +5,7 @@
  */
 
 import { STATE, MODES } from './states.js';
-import { ballStyle8 } from './renderer.js';
+import { ballStyle8, Renderer } from './renderer.js';
 import { isOnEight } from './eightball/rules.js';
 import * as I18n from './i18n.js';
 const t = I18n.t;
@@ -46,6 +46,10 @@ export const UI = {
       setMusicVolume: document.getElementById('set-music-volume'),
       setQuality: document.getElementById('set-quality'),
       setAim: document.getElementById('set-aim'),
+      setPlayerName: document.getElementById('set-playername'),
+      // одноразовое окно имени (первый запуск)
+      namePrompt: document.getElementById('name-prompt'),
+      namePromptInput: document.getElementById('name-prompt-input'),
       // 8-Ball HUD: плашки игроков + круговой таймер хода
       hudPanel: document.getElementById('hud-panel'),
       hudEbStatus: document.getElementById('hud-eb-status'),
@@ -107,6 +111,44 @@ export const UI = {
     I18n.onChange(() => this.onLanguageChange());
     this.renderLanguageSwitch();
     this.bindLanguageSwitch();
+
+    // Одноразовое окно имени: показывается, только пока НЕ существует ключ
+    // american8_player_name (первый запуск). Любой исход создаёт ключ —
+    // окно больше не появляется автоматически. Защита от цикла при
+    // недоступном localStorage — флаг текущей сессии в ui.
+    if (!this._namePromptDone && !this.storage.hasPlayerNameKey?.()) {
+      setTimeout(() => this.maybeShowNamePrompt(), 400);
+    }
+  },
+
+  /**
+   * Одноразовое окно «Как вас называть?»: показать в меню, только пока
+   * ключ имени не существует. Начальное значение — сохранённое имя или
+   * локализованное «Игрок». Не блокирует ничего: закрывается кнопками.
+   */
+  maybeShowNamePrompt() {
+    const box = this.els.namePrompt;
+    if (!box || this._namePromptDone || this.storage.hasPlayerNameKey?.()) return;
+    if (this.currentState != null && this.currentState !== STATE.MENU) return;
+    const input = this.els.namePromptInput;
+    if (input && !input.value) {
+      input.value = this.storage.getPlayerName?.() ?? t('practice.playerName');
+    }
+    box.classList.remove('hidden');
+  },
+
+  /**
+   * Закрыть окно имени. Оба исхода создают ключ american8_player_name
+   * («Позже» пишет значение по умолчанию) — окно не повторится ни после
+   * перезагрузки, ни при недоступном localStorage (флаг сессии).
+   */
+  _closeNamePrompt(chooseDefault) {
+    if (chooseDefault) {
+      // «Позже»/отказ: безопасное значение по умолчанию в ключ
+      this.storage.setPlayerName?.(t('practice.playerName'));
+    }
+    this._namePromptDone = true;
+    this.els.namePrompt?.classList.add('hidden');
   },
 
   /** Смена языка: перевести статические элементы и перерисовать экран. */
@@ -220,6 +262,20 @@ export const UI = {
         break;
       case 'about':         g.setState(STATE.ABOUT); break;
       case 'back-to-menu':  this.onModeSwitch?.(null); break; // null → главное меню
+      // одноразовое окно имени: «Сохранить» пишет имя (пустое → значение
+      // по умолчанию), «Позже» — сразу значение по умолчанию. В обоих
+      // случаях ключ american8_player_name создаётся: окно больше не
+      // появляется автоматически ни в этом сеансе, ни после перезагрузки.
+      case 'name-save': {
+        const input = this.els.namePromptInput;
+        const name = this.storage.setPlayerName?.(input?.value ?? '') ?? '';
+        if (input) input.value = name; // нормализованное имя в поле
+        this._closeNamePrompt(false);
+        break;
+      }
+      case 'name-later':
+        this._closeNamePrompt(true); // имя остаётся «Игрок»/«Player»
+        break;
       case 'pause':         g.pause(); break;
       // «Продолжить» — через pause(): в соло это тоггл в 'play'; в мультиплеере
       // намерение уходит серверу, и единое снятие паузы приходит ОБОИМ
@@ -501,6 +557,40 @@ export const UI = {
   },
 
   /**
+   * Фон мини-шара: ТОЧНЫЙ спрайт настольного рендера (Renderer.getBallSprite)
+   * — та же раскраска, полоса, блики и пропорции, что у шаров на столе
+   * (раньше полосатые рисались CSS-градиентом с широкими белыми полосами
+   * сверху/снизу, которых на столе нет). Спрайт: шар R=14 + паддинг 6 →
+   * 40px, шар занимает 70% спрайта. В Node-тестах canvas недоступен —
+   * фолбэк на прежний градиент с той же палитрой. Кэш dataURL — отрисовка
+   * спрайта детерминирована, данные URL остаются корректными и после
+   * ballSprites.clear() (перегенерация даёт то же изображение).
+   */
+  _miniBallUrls: null,
+
+  _applyMiniBall(dot, n, st) {
+    try {
+      const sprite = Renderer.getBallSprite(n, false, 'eb');
+      if (sprite?.img?.toDataURL) {
+        this._miniBallUrls ??= new Map();
+        let url = this._miniBallUrls.get(n);
+        if (!url) {
+          url = sprite.img.toDataURL();
+          this._miniBallUrls.set(n, url);
+        }
+        dot.style.backgroundImage = `url("${url}")`;
+        dot.style.backgroundSize = `${Math.round((sprite.size / (sprite.R * 2)) * 10000) / 100}%`;
+        dot.style.backgroundPosition = 'center';
+        dot.style.backgroundRepeat = 'no-repeat';
+        return;
+      }
+    } catch { /* Node/заглушки DOM — фолбэк ниже */ }
+    dot.style.background = st.type === 'stripe'
+      ? `linear-gradient(180deg, #f3f5fa 0 20%, ${st.base} 20% 80%, #f3f5fa 80% 100%)`
+      : st.base;
+  },
+
+  /**
    * Ряд мини-шаров в HUD-строке (общий для тренировочных режимов):
    * цвет и номер у каждого шара; `potted` — номера забитых (затемняются,
    * места в ряду сохраняются). Восьмёрка — отдельный финальный шар.
@@ -515,9 +605,7 @@ export const UI = {
       if (remainingSet && !remainingSet.has(n)) dot.classList.add('potted');
       dot.dataset.num = String(n);
       dot.title = String(n);
-      dot.style.background = st.type === 'stripe'
-        ? `linear-gradient(180deg, #f3f5fa 0 20%, ${st.base} 20% 80%, #f3f5fa 80% 100%)`
-        : st.base;
+      this._applyMiniBall(dot, n, st);
       box.appendChild(dot);
     }
     if (eight) {
@@ -671,9 +759,7 @@ export const UI = {
       if (!remainingSet.has(n)) dot.classList.add('potted');
       dot.dataset.num = String(n);
       dot.title = String(n);
-      dot.style.background = st.type === 'stripe'
-        ? `linear-gradient(180deg, #f3f5fa 0 20%, ${st.base} 20% 80%, #f3f5fa 80% 100%)`
-        : st.base;
+      this._applyMiniBall(dot, n, st);
       box.appendChild(dot);
     }
     if (numbers.every((n) => !remainingSet.has(n))) {
@@ -815,6 +901,15 @@ export const UI = {
       playing: t('connection.statusPlaying'),
       error: g.net.error?.message ?? t('connection.statusError'),
     };
+    // имена участников комнаты (когда соперник известен из roster сервера):
+    // и своё, и чужое имя — обычный текст через textContent (без innerHTML)
+    if ((st === 'lobby' && g.net.roomId) || st === 'playing') {
+      const peer = g.net.peerName;
+      if (peer) {
+        const me = this.storage.getPlayerName?.() ?? t('practice.playerName');
+        messages[st] += ` · ${me} / ${peer}`;
+      }
+    }
     this._setText(el, messages[st] ?? messages.offline);
     el.dataset.status = st;
     const busy = st === 'connecting' || st === 'playing';
@@ -972,6 +1067,10 @@ export const UI = {
     this.els.setMusicVolume.value = Math.round((s.musicVolume ?? 0.2) * 100);
     this.els.setQuality.value = s.quality;
     this.els.setAim.value = s.aimHelp;
+    if (this.els.setPlayerName) {
+      // ключ единственный источник истины; до первого запуска — дефолт
+      this.els.setPlayerName.value = this.storage.getPlayerName?.() ?? t('practice.playerName');
+    }
     this.bindSettingsEvents();
   },
 
@@ -986,5 +1085,22 @@ export const UI = {
     this.els.setMusicVolume.oninput = () => { s.musicVolume = this.els.setMusicVolume.value / 100; apply(); };
     this.els.setQuality.onchange = () => { s.quality = this.els.setQuality.value; this.storage.saveSettings(); };
     this.els.setAim.onchange = () => { s.aimHelp = this.els.setAim.value; this.storage.saveSettings(); };
+    // имя: сохраняем на change (нормализация и лимит 16 — в Storage;
+    // maxlength держит и сам input). Пустое поле → значение по умолчанию
+    // (ключ всегда остаётся существующим — окно первого запуска не вернётся).
+    // Новая комната/подключение возьмёт имя из хранилища; имя в ОТКРЫТОЙ
+    // комнате не обновляется (см. ограничения).
+    if (this.els.setPlayerName) {
+      const save = () => {
+        this.els.setPlayerName.value = this.storage.setPlayerName?.(this.els.setPlayerName.value) ?? '';
+        // имя плашек берётся из playerName(idx) при перерендере, но ряды
+        // шаров кэшируются по plateKey — сбрасываем, чтобы новое имя
+        // появилось в верхней панели сразу, без ожидания смены состояния
+        for (const box of [this.els.plateBalls0, this.els.plateBalls1]) {
+          if (box?.dataset) delete box.dataset.plateKey;
+        }
+      };
+      this.els.setPlayerName.onchange = save;
+    }
   },
 };

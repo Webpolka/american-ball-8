@@ -177,6 +177,7 @@ sync_web() {
   mkdir -p "$WEB_DIR"
   rsync -a --delete --exclude='/download' --chmod=Du=rwx,Do=rx,Fu=rw,Fo=r \
     "$SRC_DIR/index.html" "$SRC_DIR/manifest.webmanifest" "$SRC_DIR/sw.js" \
+    "$SRC_DIR/favicon.ico" \
     "$SRC_DIR/js" "$SRC_DIR/css" "$SRC_DIR/assets" "$SRC_DIR/locales" \
     "$WEB_DIR/"
   log "Статика клиента синхронизирована: $WEB_DIR (download/ не тронут)"

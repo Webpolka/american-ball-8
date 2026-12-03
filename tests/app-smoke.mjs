@@ -80,6 +80,7 @@ globalThis.window = {
   },
 };
 globalThis.document = {
+  addEventListener: noop, // visibilitychange и пр. (фоновый цикл main.js)
   getElementById: (id) => (id === 'game-canvas' ? canvas : el(id)),
   querySelectorAll: () => [],
   createElement: (tag) => {
@@ -258,10 +259,11 @@ console.log('6. main.js (реальный)');
   check('main.js: четыре режима создаются',
     src.includes('PracticeGame') && src.includes('RulesPracticeGame')
     && src.includes('VsComputerGame') && src.includes('OnlineGame'));
-  // один цикл: старт + самопродление внутри frame (включая ветку
-  // пропуска кадра после ошибки) — не две параллельные цепочки
+  // один цикл: ровно 2 вызова rAF(loopRaf) — самопродление внутри loopRaf
+  // и старт; таймерные тики воркера/интервала в rAF не вмешиваются
   check('main.js: ровно один цикл requestAnimationFrame',
-    (src.match(/requestAnimationFrame\(frame\)/g) ?? []).length === 3);
+    (src.match(/requestAnimationFrame\(loopRaf\)/g) ?? []).length === 2
+    && !/requestAnimationFrame\(frame\)/.test(src));
 
   globalThis.requestAnimationFrame = (fn) => { rafCb = fn; return 1; };
   await import('../js/main.js');

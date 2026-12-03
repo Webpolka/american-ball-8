@@ -38,7 +38,7 @@
  * ──────────────────────────────────────────────────────────────────────
  */
 
-const VERSION = 'v6';
+const VERSION = 'v8';
 const PRECACHE = `abh-${VERSION}-precache`;
 const RUNTIME = `abh-${VERSION}-runtime`;
 
@@ -80,6 +80,8 @@ const CORE_ASSETS = [
   './assets/icons/icon-512.png',
   './assets/icons/icon-192-maskable.png',
   './assets/icons/icon-512-maskable.png',
+  './assets/icons/apple-touch-icon.png',
+  './favicon.ico',
 ];
 
 self.addEventListener('install', (event) => {

@@ -376,10 +376,10 @@ up('left', 2);
   check('L2 регуляторы только при coarse primary pointer (тач-ноутбук с мышью — нет)',
     /@media \(pointer: coarse\)\s*\{\s*\.joystick \{ display: block; \}/.test(css)
     && !/@media \(any-pointer: coarse\)/.test(css));
-  check('L3 сдвинуты от краёв на 44px (вне зоны системных жестов яркости/громкости) с safe-area',
-    css.includes('left:  calc(44px + env(safe-area-inset-left')
+  check('L3 сдвинуты от краёв на 44px с safe-area; левый — ещё на 5 мм левее', // 44px - 5mm ≈ 25px > 13px — ручка не выйдет за экран
+    css.includes('left:  calc(44px - 5mm + env(safe-area-inset-left')
     && css.includes('right: calc(44px + env(safe-area-inset-right')
-    && 44 > 13); // ручка (13px) не выйдет за экран при отклонении
+    && 44 - 5 * 3.7795 > 13); // ручка (13px) не выйдет за экран при отклонении
   check('L4 шкала силы: градиент зелёный→жёлтый→красный',
     /linear-gradient\(0deg,\s*#37d067[^]*#ffd24d[^]*#ff5d5d[^)]*\)/.test(css));
   check('L5 портретный оверлей «поверните устройство» сохранён',

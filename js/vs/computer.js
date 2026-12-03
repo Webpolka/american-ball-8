@@ -15,6 +15,7 @@ import { EightBallGame } from '../eightball/game.js';
 import { chooseShot, chooseCuePlacement, choosePendingAction } from '../bot/bot.js';
 import { canPlaceCue, placeCue } from '../eightball/rules.js';
 import { t } from '../i18n.js';
+import { Storage } from '../storage.js';
 
 export class VsComputerGame extends EightBallGame {
   /**
@@ -98,9 +99,11 @@ export class VsComputerGame extends EightBallGame {
     }
   }
 
-  /** Имя игрока для HUD. */
+  /** Имя игрока для HUD: человек — сохранённое имя, бот — «Компьютер». */
   playerName(idx) {
-    return idx === 0 ? t('practice.playerName') : t('computer.playerName');
+    return idx === 0
+      ? (Storage.getPlayerName?.() ?? t('practice.playerName'))
+      : t('computer.playerName');
   }
 
   /** Название сложности (для HUD/экранов). */
