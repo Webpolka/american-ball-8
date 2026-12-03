@@ -72,30 +72,25 @@ body {
 .screen.hidden { display: none; }
 
 .overlay {
-  background: linear-gradient(160deg, var(--panel-1), var(--panel-2));
-  backdrop-filter: blur(10px);
-  /* Карточка-панель: центрируем относительно #app.
-     .screen задаёт inset:0 — перекрываем привязку центрированием,
-     иначе absolute-элемент прижимается к top:0. */
-  top: 50%;
-  left: 50%;
-  bottom: auto; /* inset:0 задаёт bottom:0 — без этого height:auto растянется между top и bottom */
-  transform: translate(-50%, -50%);
-  width: min(660px, 92%);
-  height: min(580px, 92%);
-  overflow: auto;
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  box-shadow:
-    inset 0 1px 0 rgba(210, 230, 255, 0.08),
-    0 20px 60px rgba(0, 0, 10, 0.6),
-    var(--glow);
-  animation: screenIn 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  /* Полноэкранный премиальный оверлей — единая концепция с .menu-overlay:
+     стол позади затемняется и размывается, внешней карточки нет */
+  background: var(--ov-bg);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  overflow: auto; /* страховка: при нехватке высоты появится прокрутка, у рассчитанных компоновок её нет */
+  gap: clamp(10px, 2.4vh, 20px);
+  padding:
+    calc(clamp(14px, 3.2vh, 32px) + env(safe-area-inset-top, 0px))
+    clamp(20px, 4vw, 56px)
+    calc(clamp(12px, 2.6vh, 26px) + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(clamp(20px, 4vw, 56px) + env(safe-area-inset-left, 0px));
+  padding-right: calc(clamp(20px, 4vw, 56px) + env(safe-area-inset-right, 0px));
+  animation: screenIn 0.28s ease-out;
 }
 
 @keyframes screenIn {
-  from { opacity: 0; transform: translate(-50%, calc(-50% + 14px)) scale(0.985); }
-  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 /* ---------- Заголовки ---------- */
@@ -152,6 +147,297 @@ h2::after {
   border-radius: 1px;
 }
 
+/* ═════════ Дизайн-система полноэкранных оверлеев (эталон — главное меню) ═════════
+ * Полноэкранный слой поверх стола: затемнение + лёгкое размытие фона,
+ * интерфейс прямо на оверлее, без внешней карточки. Токены (--ov-*) —
+ * общие для будущих оверлеев (выбор практики, сложность, настройки…). */
+:root {
+  --ov-bg: linear-gradient(
+      radial-gradient(ellipse 70% 60% at 50% 38%, rgba(30, 52, 96, 0.30), transparent 70%),
+      rgba(4, 7, 16, 0.78));
+  --ov-border: rgba(86, 232, 255, 0.22);
+  --ov-tile-bg: linear-gradient(180deg, rgba(86, 232, 255, 0.09), rgba(86, 232, 255, 0.02)), rgba(9, 14, 30, 0.55);
+  --ov-tile-bg-hover: linear-gradient(180deg, rgba(86, 232, 255, 0.20), rgba(86, 232, 255, 0.06)), rgba(12, 19, 40, 0.65);
+  --ov-ghost-border: rgba(120, 145, 190, 0.28);
+}
+
+.menu-overlay {
+  inset: 0; /* полноэкранный слой поверх стола (класс .overlay не используется) */
+  background: var(--ov-bg);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  overflow: hidden; /* меню всегда целиком в экране, без прокрутки */
+  gap: clamp(16px, 4.2vh, 42px);
+  padding:
+    calc(clamp(14px, 3.5vh, 36px) + env(safe-area-inset-top, 0px))
+    clamp(20px, 4vw, 56px)
+    calc(clamp(12px, 3vh, 30px) + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(clamp(20px, 4vw, 56px) + env(safe-area-inset-left, 0px));
+  padding-right: calc(clamp(20px, 4vw, 56px) + env(safe-area-inset-right, 0px));
+}
+
+/* Плавное появление: лёгкий подъём, без «отскока» карточки */
+.menu-overlay > * { animation: mmIn 0.45s cubic-bezier(0.22, 0.8, 0.3, 1) both; }
+.menu-overlay > :nth-child(2) { animation-delay: 0.07s; }
+.menu-overlay > :nth-child(3) { animation-delay: 0.14s; }
+@keyframes mmIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Заголовок ── */
+.mm-hero { text-align: center; }
+
+.mm-title {
+  font-size: clamp(26px, min(6vw, 11vh), 56px);
+  font-weight: 800;
+  letter-spacing: clamp(3px, 0.7vw, 8px);
+  background: linear-gradient(180deg, #eaf6ff 20%, var(--accent) 60%, #2a8ea8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 20px rgba(86, 232, 255, 0.4));
+  animation: titleGlow 3.2s ease-in-out infinite;
+}
+
+.mm-title span {
+  background: linear-gradient(180deg, #ffe9c4, var(--accent-warm));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.mm-tagline {
+  margin-top: clamp(4px, 0.9vh, 10px);
+  color: var(--text-dim);
+  font-size: clamp(10px, min(1.3vw, 2.4vh), 14px);
+  letter-spacing: clamp(2px, 0.35vw, 4.5px);
+  text-transform: uppercase;
+}
+
+/* Заголовок дочернего оверлея (выбор практики/сложности): скромнее главного */
+.mm-title--sub {
+  font-size: clamp(22px, min(4vw, 8vh), 40px);
+  letter-spacing: clamp(2.5px, 0.5vw, 6px);
+}
+
+/* ── Основные режимы: равнозначные плитки в один ряд ── */
+.mm-modes {
+  display: flex;
+  flex-wrap: wrap; /* узкий экран: плитки аккуратно переносятся, без обрезки */
+  justify-content: center;
+  align-items: stretch;
+  gap: clamp(10px, 1.6vw, 20px);
+  width: min(860px, 100%);
+}
+
+.mm-mode {
+  flex: 1 1 0;
+  min-width: 168px;
+  max-width: 280px;
+  min-height: clamp(58px, 12vh, 76px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: clamp(9px, 1.6vh, 15px) 16px;
+  background: var(--ov-tile-bg);
+  border: 1px solid var(--ov-border);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.07);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease,
+    box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.mm-mode:hover,
+.mm-mode:focus-visible {
+  background: var(--ov-tile-bg-hover);
+  border-color: var(--border-bright);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 0 22px rgba(86, 232, 255, 0.22);
+  transform: translateY(-2px);
+}
+
+.mm-mode:active { transform: translateY(0) scale(0.99); }
+.mm-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.mm-mode-title {
+  font-size: clamp(13px, min(1.7vw, 3.2vh), 18px);
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  color: var(--text);
+}
+
+.mm-mode-sub {
+  font-size: clamp(10px, min(1.15vw, 2.2vh), 12px);
+  color: var(--text-dim);
+  letter-spacing: 0.5px;
+}
+
+/* ── Второстепенные действия: компактные ghost-кнопки ── */
+.mm-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* ── Переключатель языка (главное меню): компактная кнопка + дропдаун.
+   Кнопка и код языка есть в HTML сразу — первой отрисовкой JS только
+   обновляет содержимое (без пустого контейнера и мигания) ── */
+.lang-switch {
+  position: relative;
+  display: inline-flex;
+}
+
+.lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 8px 14px;
+  background: rgba(9, 14, 30, 0.45);
+  border: 1px solid var(--ov-ghost-border);
+  border-radius: 10px;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.lang-btn:hover,
+.lang-btn:focus-visible {
+  color: var(--text);
+  border-color: var(--border-bright);
+}
+
+.lang-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lang-chevron {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.18s ease;
+}
+
+.lang-switch.open .lang-chevron { transform: rotate(180deg); }
+
+/* Список языков: поверх интерфейса, размеров меню не меняет */
+.lang-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  background: rgba(10, 16, 34, 0.96);
+  border: 1px solid var(--ov-ghost-border);
+  border-radius: 12px;
+  box-shadow: 0 14px 40px rgba(0, 0, 10, 0.55),
+    inset 0 1px 0 rgba(210, 230, 255, 0.05);
+  backdrop-filter: blur(10px);
+  z-index: 60;
+}
+
+.lang-option {
+  text-align: left;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.lang-option:hover,
+.lang-option:focus-visible {
+  background: rgba(86, 232, 255, 0.08);
+  color: var(--text);
+  outline: none;
+}
+
+.lang-option.active {
+  color: var(--accent);
+  background: rgba(86, 232, 255, 0.1);
+}
+
+/* Мобильный экран: переключатель остаётся компактным */
+@media (max-width: 700px), (pointer: coarse) and (max-height: 500px) {
+  .lang-btn { min-height: 32px; padding: 5px 11px; font-size: 11px; }
+  .lang-menu { min-width: 136px; }
+  .lang-option { padding: 7px 11px; font-size: 12px; }
+}
+
+.mm-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 18px;
+  background: rgba(9, 14, 30, 0.45);
+  border: 1px solid var(--ov-ghost-border);
+  border-radius: 10px;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.18s ease, border-color 0.18s ease,
+    background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mm-ghost:hover,
+.mm-ghost:focus-visible {
+  color: var(--text);
+  border-color: var(--border-bright);
+  background: rgba(14, 22, 46, 0.6);
+  box-shadow: 0 0 14px rgba(86, 232, 255, 0.16);
+}
+
+.mm-ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.mm-ghost svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+  flex: none;
+}
+
+/* Установленное PWA-приложение (Capacitor): кнопка установки не нужна */
+.capacitor-native .mm-ghost#btn-install { display: none; }
+
+/* ── Компактный landscape Android / низкие окна ── */
+@media (max-height: 420px) {
+  .menu-overlay { gap: clamp(10px, 2.6vh, 16px); }
+  .mm-mode { min-height: 52px; }
+  .mm-ghost { min-height: 36px; padding: 6px 14px; }
+  /* об игре: компактный, но читабельный текст */
+  .about-text { font-size: 13px; line-height: 1.55; margin: 4px 0 8px; }
+  /* настройки: плотнее, две колонки сохраняются */
+  .settings-form { gap: 8px 40px; margin: 4px 0 10px; font-size: 14px; }
+}
+
+@media (max-width: 560px) {
+  .mm-mode { min-width: 148px; }
+}
+
 /* ---------- Кнопки ---------- */
 
 .btn {
@@ -189,20 +475,25 @@ h2::after {
 .btn:disabled { opacity: 0.35; cursor: default; }
 .btn.small { padding: 6px 14px; font-size: 13px; }
 
-/* Компактные центрированные панели: меню, пауза */
-#screen-menu, #screen-pause {
-  height: auto;
-  max-height: 92%;
-  padding: 40px 64px 36px;
-  align-items: center;
+/* Пауза: полноэкранный оверлей, контент по центру (padding даёт .overlay).
+   Фон темнее общего .overlay: светлое сукно стола просвечивает меньше и
+   не убивает контраст кнопок (blur остаётся — стол виден, но приглушён). */
+#screen-pause {
   text-align: center;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 40%, rgba(24, 40, 74, 0.40), transparent 70%),
+    rgba(4, 7, 16, 0.87);
 }
 
-#screen-menu .subtitle {
-  color: var(--text-dim);
-  letter-spacing: 2.5px;
-  font-size: 15px;
-  margin: -6px 0 10px;
+/* Кнопки паузы: плотные и тёмные поверх любого участка стола, но не глухие */
+#screen-pause .menu-btn {
+  background: linear-gradient(180deg, rgba(10, 16, 34, 0.80), rgba(7, 11, 24, 0.72));
+  box-shadow:
+    0 4px 18px rgba(0, 0, 10, 0.38),
+    inset 0 1px 0 rgba(210, 230, 255, 0.07);
+}
+#screen-pause .menu-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(15, 23, 48, 0.92), rgba(10, 15, 32, 0.84));
 }
 
 .menu { display: flex; flex-direction: column; gap: 12px; align-items: center; }
@@ -242,110 +533,336 @@ h2::after {
 }
 #hud .btn { pointer-events: auto; }
 
+/* ─────────────────── Premium VIP HUD: единая строка ───────────────────
+ * Порядок: Плашка 1 → Таймер → Плашка 2 → Пауза → Настройки. Одна строка
+ * на всех устройствах (flex-wrap запрещён), минимальная высота — столу
+ * достаётся максимум площади. */
 #hud-panel {
   display: flex;
   align-items: center;
   gap: 10px;
-  /* фиксированная ширина: сообщения/число шаров/состояния не двигают панель */
   width: min(1180px, calc(100vw - 20px));
   box-sizing: border-box;
   justify-content: center;
-  flex-wrap: wrap;      /* очень узкий экран: вторая строка, ширина стабильна */
+  flex-wrap: nowrap;            /* элементы никогда не переносятся */
   margin-top: 4px;
-  padding: 7px 14px;
-  background: linear-gradient(180deg, rgba(16, 24, 48, 0.88), rgba(10, 15, 32, 0.94));
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  backdrop-filter: blur(8px);
-  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.07), 0 6px 22px rgba(0, 0, 10, 0.5);
+  padding: 6px 12px;
+  background: linear-gradient(180deg, rgba(15, 22, 45, 0.92), rgba(8, 12, 26, 0.96));
+  border: 1px solid rgba(120, 145, 190, 0.22);
+  border-radius: 16px;
+  backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 1px 0 rgba(200, 225, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 20, 0.5),
+    0 8px 26px rgba(0, 0, 12, 0.55);
   pointer-events: auto;
 }
 
+/* Инфо-элементы practice-режимов (в 8-Ball скрыты) */
 .hud-item {
-  background: linear-gradient(180deg, rgba(86, 232, 255, 0.07), rgba(86, 232, 255, 0.02));
-  border: 1px solid rgba(86, 232, 255, 0.16);
-  border-radius: 9px;
-  padding: 6px 12px;
-  font-size: 14px;
+  background: linear-gradient(180deg, rgba(96, 220, 255, 0.06), rgba(96, 220, 255, 0.015));
+  border: 1px solid rgba(120, 160, 210, 0.18);
+  border-radius: 10px;
+  padding: 5px 12px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.5px;
   white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0, 0, 10, 0.8);
   box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.05);
 }
-
-#hud-level { color: var(--accent); border-color: rgba(86, 232, 255, 0.28); }
-
-/* Стабильная ширина текстовых ячеек: смена текста/состояния не двигает
-   соседей (текст центрируется внутри резерва) */
+#hud-level { color: var(--accent); border-color: rgba(96, 200, 255, 0.26); }
 #hud-strokes { min-width: 88px; text-align: center; box-sizing: border-box; }
-#hud-balls { min-width: 130px; text-align: center; box-sizing: border-box; }
+#hud-balls { min-width: 104px; text-align: center; box-sizing: border-box; }
 
-/* Постоянные стороны игроков (8-Ball): группа каждого — на своей стороне;
-   при смене хода меняется только подсветка активного игрока */
-.hud-eb-player {
-  opacity: 0.55;
-  transition: opacity 0.2s, border-color 0.2s, box-shadow 0.2s;
-}
-.hud-eb-player.active {
-  opacity: 1;
-  border-color: rgba(86, 232, 255, 0.6);
-  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.08), 0 0 10px rgba(86, 232, 255, 0.25);
-}
-
-/* ---------- American 8-Ball: статус стола, мини-шары, восьмёрка ---------- */
-
-/* В режимах без правил (Practice) 8-Ball-элементы скрыты */
+/* В 8-Ball показываются плашки/таймер; в practice — инфо-элементы;
+   hud--prb — Rules Practice (статус + ряд шаров вместо плашек) */
 #hud-panel:not(.hud--eb) .eb-only { display: none !important; }
+#hud-panel.hud--eb .practice-only { display: none !important; }
+#hud-panel:not(.hud--prb) .prb-only { display: none !important; }
 
-/* Статус стола (открытый/группа): резерв ширины — смена фазы не двигает панель */
-#hud-eb-status {
-  min-width: 132px;
-  text-align: center;
-  box-sizing: border-box;
-}
-
-#hud-eb-balls {
+/* Rules Practice: статус и мини-шары остатка; Free Practice: ряд 15 шаров */
+#hud-eb-status { min-width: 132px; text-align: center; box-sizing: border-box; }
+#hud-eb-balls,
+#hud-pr-balls {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 4px;
-  /* резерв под 7 мини-шаров (своя группа) — ряд не сжимается/не растёт
-     при забитии шаров; в Rules Practice (>7) ряд растёт внутри панели */
   min-width: 156px;
   box-sizing: border-box;
   padding: 5px 10px;
-  background: linear-gradient(180deg, rgba(86, 232, 255, 0.07), rgba(86, 232, 255, 0.02));
-  border: 1px solid rgba(86, 232, 255, 0.16);
-  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(96, 220, 255, 0.06), rgba(96, 220, 255, 0.015));
+  border: 1px solid rgba(120, 160, 210, 0.18);
+  border-radius: 10px;
 }
-
-.mini-ball {
+#hud-eb-balls .mini-ball,
+#hud-pr-balls .mini-ball {
   width: 16px;
   height: 16px;
   border-radius: 50%;
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
   display: inline-block;
   box-shadow: inset -2px -3px 4px rgba(0, 0, 10, 0.45),
     inset 2px 3px 4px rgba(255, 255, 255, 0.35),
     0 1px 3px rgba(0, 0, 10, 0.6);
+  transition: opacity 0.3s ease, filter 0.3s ease;
+}
+/* номер шара: белый круг с тёмной цифрой (как в плашках игроков) */
+#hud-eb-balls .mini-ball::after,
+#hud-pr-balls .mini-ball::after {
+  content: attr(data-num);
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  background: #f3f5fa;
+  color: #14161f;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 -1px 1px rgba(0, 0, 10, 0.25);
+}
+/* забитые шары затемняются, не исчезая; места в ряду сохраняются */
+#hud-eb-balls .mini-ball.potted,
+#hud-pr-balls .mini-ball.potted { opacity: 0.24; filter: grayscale(0.9); }
+/* восьмёрка — отдельный финальный шар в конце ряда */
+#hud-eb-balls .mini-ball.eight,
+#hud-pr-balls .mini-ball.eight {
+  background: radial-gradient(circle at 35% 32%, #4a4f5e 0 18%, #171921 60%);
+}
+#hud-eb-balls .mini-ball.eight.ready,
+#hud-pr-balls .mini-ball.eight.ready {
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.45), inset -2px -2px 3px rgba(0, 0, 10, 0.45);
 }
 
-/* Восьмёрка: тусклая, пока своя группа не расчищена; с неоновым ореолом —
-   когда её можно забивать (isOnEight из rules.js) */
-#hud-eb-eight {
-  color: var(--text-dim);
-  border-color: rgba(86, 232, 255, 0.12);
-  background: rgba(2, 6, 14, 0.5);
-  min-width: 34px;
-  text-align: center;
-  transition: color 0.3s, border-color 0.3s, box-shadow 0.3s;
+/* ─────────────────────── Плашки игроков ───────────────────────────────
+ * Одинаковые по размеру и структуре; активный игрок — изумрудная рамка и
+ * мягкое свечение (никаких текстовых бейджей). Плашки не меняются местами. */
+.player-plate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  flex: 1 1 0;                  /* плашки строго одинаковой ширины */
+  min-width: 0;
+  max-width: 460px;
+  height: 48px;
+  padding: 0 12px;
+  background: linear-gradient(180deg, rgba(22, 30, 54, 0.9), rgba(12, 17, 34, 0.95));
+  border: 1px solid rgba(120, 145, 190, 0.2);
+  border-radius: 13px;
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.04);
 }
-#hud-eb-eight.ready {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.45);
-  background: linear-gradient(180deg, #23252f, #101218);
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+.player-plate.active {
+  border-color: rgba(52, 211, 153, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(210, 255, 235, 0.06),
+    0 0 14px rgba(52, 211, 153, 0.3),
+    0 0 3px rgba(52, 211, 153, 0.35);
 }
+
+.plate-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, rgba(96, 200, 255, 0.14), rgba(96, 200, 255, 0.05));
+  border: 1px solid rgba(120, 160, 210, 0.25);
+  color: #9fc3e8;
+}
+.plate-avatar svg { width: 24px; height: 24px; fill: currentColor; }
+/* иконка в аватаре: человек по умолчанию, монитор — для бота (.is-bot) */
+.plate-avatar .avatar-bot { display: none; }
+.plate-avatar.is-bot .avatar-human { display: none; }
+.plate-avatar.is-bot .avatar-bot { display: block; }
+
+.plate-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  /* 700 — единственное жирное начертание, реально существующее у всех
+     шрифтов системного стека (Segoe UI / PT Sans / Roboto / Arial);
+     800 не загружается как отдельная грань и рискует дать синтетический bold */
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--text);
+  text-shadow: 0 1px 3px rgba(0, 0, 10, 0.8);
+}
+
+.plate-balls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1 1 auto;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* Индикаторы шаров группы: solid 1–7 / stripe 9–15, с номером на белом
+   круге (как у настоящих шаров); забитые приглушены, место в ряду
+   сохраняют; восьмёрка появляется после расчистки группы */
+.plate-balls .mini-ball {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  position: relative;
+  overflow: hidden;             /* полоса стрипа обрезается строго по кругу */
+  box-shadow:
+    inset -2px -2px 3px rgba(0, 0, 10, 0.45),
+    inset 1px 2px 3px rgba(255, 255, 255, 0.35),
+    0 1px 2px rgba(0, 0, 10, 0.6);
+  transition: opacity 0.3s ease, filter 0.3s ease, width 0.3s ease, height 0.3s ease;
+}
+.plate-balls .mini-ball.stripe::before {
+  content: '';
+  position: absolute;
+  inset: 22% 0;
+  border-radius: 2px;
+  background: inherit;
+}
+/* номер шара: белый круг с тёмной цифрой (контрастно на любом цвете) */
+.plate-balls .mini-ball::after {
+  content: attr(data-num);
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  background: #f3f5fa;
+  color: #14161f;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 -1px 1px rgba(0, 0, 10, 0.25);
+}
+.plate-balls .mini-ball.neutral::after { content: none; }
+.plate-balls .mini-ball.potted { opacity: 0.22; filter: grayscale(0.9); }
+
+/* Компактные группы шаров на ширине до 1100px включительно:
+   в диапазоне 900–1100px большие шары наезжают на имена игроков. Обе
+   плашки симметричны — селектор общий. Ниже 900px эти же значения даёт
+   компактный HUD-media (pointer: coarse / max-width: 900px). */
+@media (max-width: 1100px) {
+  .plate-balls { gap: 3px; }
+  .plate-balls .mini-ball { width: 22px; height: 22px; }
+  .plate-balls .mini-ball.potted { width: 15px; height: 15px; }
+  .plate-balls .mini-ball::after { font-size: 10px; }
+}
+/* забитые шары сжимаются: ряд освобождает место (например, под восьмёрку) */
+.plate-balls .mini-ball.potted { width: 26px; height: 26px; }
+.plate-balls .mini-ball.neutral {
+  background: linear-gradient(180deg, #3a4356, #232a3a);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.12), 0 1px 2px rgba(0, 0, 10, 0.5);
+}
+.plate-balls .mini-ball.eight {
+  background: radial-gradient(circle at 35% 32%, #4a4f5e 0 18%, #171921 60%);
+}
+.plate-balls .mini-ball.eight.ready {
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.45), inset -2px -2px 3px rgba(0, 0, 10, 0.45);
+}
+
+/* ─────────────────────── Круговой таймер хода ───────────────────────── */
+.turn-timer {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.turn-timer .tt-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.turn-timer .tt-track {
+  fill: rgba(8, 12, 26, 0.85);
+  stroke: rgba(120, 145, 190, 0.22);
+  stroke-width: 2.5;
+}
+.turn-timer .tt-progress {
+  fill: none;
+  stroke: #34d399;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 106.8;      /* 2πr, r = 17 */
+  stroke-dashoffset: 0;
+  transition: stroke 0.3s ease;
+  filter: drop-shadow(0 0 3px rgba(52, 211, 153, 0.45));
+}
+.turn-timer.warn .tt-progress { stroke: #facc15; filter: drop-shadow(0 0 3px rgba(250, 204, 21, 0.45)); }
+.turn-timer.danger .tt-progress { stroke: #f87171; filter: drop-shadow(0 0 3px rgba(248, 113, 113, 0.5)); }
+.turn-timer .tt-num {
+  position: relative;           /* над SVG-дугой: иначе тёмная заливка круга гасит цифры */
+  z-index: 1;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0;
+  color: #4ade80;               /* цифры — цвет текущей дуги прогресса */
+  text-shadow:
+    0 0 7px rgba(74, 222, 128, 0.55),
+    0 1px 3px rgba(0, 0, 10, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+.turn-timer.warn .tt-num { color: #fde047; text-shadow: 0 0 7px rgba(250, 204, 21, 0.6), 0 1px 3px rgba(0, 0, 10, 0.9); }
+.turn-timer.danger .tt-num { color: #f87171; text-shadow: 0 0 8px rgba(248, 113, 113, 0.65), 0 1px 3px rgba(0, 0, 10, 0.9); }
+
+/* Пульсация цифр на последних 15 секундах: один такт в секунду, синхронно
+   со звуковым «пиком» (анимация перезапускается из ui.js на смене секунды).
+   Интенсивность одинаковая во всех зонах (жёлтой и красной) — без ускорений
+   и усиления; масштаб мягкий, цифры не мигают и не исчезают */
+@keyframes tt-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.12); opacity: 0.86; }
+}
+.turn-timer.pulse .tt-num { animation: tt-pulse 1s ease-in-out 1; }
+@media (prefers-reduced-motion: reduce) {
+  .turn-timer.pulse .tt-num { animation: none; }
+}
+
+/* ─────────────────────── Кнопки панели (иконки) ─────────────────────── */
+.hud-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: linear-gradient(180deg, rgba(22, 30, 54, 0.9), rgba(12, 17, 34, 0.95));
+  border: 1px solid rgba(120, 145, 190, 0.2);
+  border-radius: 12px;
+  color: #b8cce8;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.05);
+}
+.hud-btn svg { width: 19px; height: 19px; fill: currentColor; }
+.hud-btn:hover, .hud-btn:active {
+  color: #e6f1ff;
+  border-color: rgba(96, 200, 255, 0.4);
+  box-shadow: inset 0 1px 0 rgba(210, 230, 255, 0.08), 0 0 10px rgba(96, 200, 255, 0.18);
+}
+
+/* Полноэкранная кнопка: только десктоп; в Android-приложении отсутствует */
+.fs-desktop-only { display: inline-flex; }
+html.capacitor-native .fs-desktop-only { display: none !important; }
 
 /* Временные сообщения (фол, шар в руке, ушедший соперник): тост ПОВЕРХ
    игры под HUD — не влияет на компоновку панели, исчезает сам (ui.js) */
@@ -370,75 +887,68 @@ h2::after {
   text-shadow: 0 1px 3px rgba(0, 0, 10, 0.8);
   box-shadow: 0 6px 22px rgba(0, 0, 10, 0.55);
 }
-#game-toast.hidden { display: none; }
 
-/* Счёт серии (Online): обычный элемент потока панели HUD между сторонами
-   игроков — ничего не перекрывает на любом экране, ширину панели не меняет
-   (панель имеет фиксированную ширину) */
-#series-score {
-  display: flex;
+/* ─────────────────── Бейдж номера комнаты (мультиплеер) ───────────────────
+ * Фиксированная плашка в правом нижнем углу: независима от HUD и стола
+ * (position: fixed, вне .screen-переключений), учтены Android safe-area.
+ * Полупрозрачная тёмная плашка в тоне интерфейса; номер ярче подписи;
+ * клик копирует код комнаты. Не мешает ползунку силы (joy-right выше). */
+#room-badge {
+  position: fixed;
+  right: calc(5mm + env(safe-area-inset-right, 0px));
+  bottom: calc(5mm + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  background: linear-gradient(180deg, rgba(16, 24, 48, 0.92), rgba(10, 15, 32, 0.95));
-  border: 1px solid rgba(86, 232, 255, 0.3);
-  border-radius: 10px;
-  flex: 0 0 auto;
-  white-space: nowrap;
-  box-shadow: 0 4px 16px rgba(0, 0, 10, 0.45);
-  pointer-events: none;
-}
-#series-score.hidden { display: none; }
-.series-chip {
-  font-size: 14px;
+  gap: 7px;
+  padding: 4px 10px;
+  background: rgba(10, 15, 32, 0.55);
+  border: 1px solid rgba(120, 145, 190, 0.22);
+  border-radius: 9px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #8fa3c4;                       /* подпись — приглушённая */
+  font-family: inherit;
+  font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.5px;
-  color: var(--text);
+  letter-spacing: 1.2px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+#room-badge .rb-code {
+  color: #d9e5fa;                       /* номер — заметно ярче подписи */
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 3px rgba(0, 0, 10, 0.8);
 }
-.series-colon {
-  color: var(--accent);
-  font-size: 16px;
-  font-weight: 700;
+#room-badge:hover {
+  background: rgba(18, 26, 52, 0.72);
+  border-color: rgba(96, 200, 255, 0.4);
 }
-
-/* Группа силы: полоса + проценты, отделены разделителем */
-#power-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-left: 12px;
-  border-left: 1px solid rgba(86, 232, 255, 0.18);
-}
-
-#power-bar {
-  width: 150px;
-  height: 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: rgba(2, 6, 14, 0.65);
-  overflow: hidden;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6);
-}
-#power-fill {
-  width: 0%;
-  height: 100%;
-  background: linear-gradient(90deg, #4dff88, #ffd24d 55%, #ff5d5d);
-  box-shadow: 0 0 10px rgba(255, 200, 80, 0.45);
-  transition: width 0.05s linear;
-}
-#power-label { min-width: 46px; text-align: center; padding: 6px 8px; }
+#game-toast.hidden { display: none; }
 
 /* ---------- Настройки ---------- */
 
+/* Две колонки на широких экранах (рациональная ширина), одна на узких */
 .settings-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 340px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(240px, 320px));
+  gap: 12px 40px;
+  justify-content: center;
+  align-content: center;
   margin: 10px 0 18px;
   color: var(--text-dim);
   font-size: 15px;
+}
+
+@media (max-width: 560px) {
+  .settings-form { grid-template-columns: minmax(240px, 360px); gap: 10px; }
 }
 
 .settings-form label {
@@ -446,6 +956,7 @@ h2::after {
   justify-content: space-between;
   align-items: center;
   gap: 18px;
+  min-width: 0;
 }
 
 .settings-form input[type="range"],
@@ -494,13 +1005,40 @@ h2::after {
 }
 #online-room:focus { outline: none; border-color: var(--border-bright); }
 
-/* Публичное лобби: поиск, список комнат, пагинация */
+/* Экран онлайн: полноэкранный оверлей. Прокручивается ТОЛЬКО список комнат
+   (сам экран — overflow: hidden). Структура: заголовок → статус → поиск →
+   список → пагинация → кнопки; все «фиксированные» элементы не сжимаются
+   (flex: none), свободную высоту и сжатие забирает только список. */
+#screen-online {
+  overflow: hidden;
+  gap: 8px;
+  padding-top: calc(clamp(12px, 2.2vh, 22px) + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(clamp(12px, 2.2vh, 22px) + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(clamp(12px, 2vw, 32px) + env(safe-area-inset-left, 0px));
+  padding-right: calc(clamp(12px, 2vw, 32px) + env(safe-area-inset-right, 0px));
+}
+#screen-online h2 { flex: none; font-size: 20px; margin-bottom: 0; }
+#screen-online h2::after { margin-top: 6px; }
+#screen-online .online-status {
+  flex: none;
+  min-height: 0;
+  font-size: 13.5px;
+  max-width: 560px;
+  margin: 0 0 2px;
+}
+
+/* Публичное лобби: поиск, список комнат, пагинация.
+   По умолчанию (десктоп/планшет) блок компактный и центрируется по
+   вертикали вместе со всем контентом; растягивается на доступную высоту
+   только на низких экранах (media max-height: 420px ниже). */
 .lobby {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(480px, 92vw);
-  margin: 0 0 14px;
+  width: min(560px, 100%);
+  flex: 0 1 auto;   /* сжимается первой при нехватке высоты */
+  min-height: 0;    /* разрешает списку сжиматься внутри flex-колонки */
+  margin: 0 0 2px;
 }
 
 .lobby-search {
@@ -508,19 +1046,26 @@ h2::after {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 8px 12px;
+  padding: 7px 12px;
   font-size: 14px;
   letter-spacing: 2px;
   text-transform: uppercase;
+  flex: none;
 }
 .lobby-search:focus { outline: none; border-color: var(--border-bright); }
 
+/* Область списка: единственная прокручиваемая зона экрана.
+   Высота ограничена независимо от числа комнат (на сервере пагинация
+   по 20 комнат — гигантских списков в DOM не бывает). */
 .lobby-list {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 300px;
-  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(320px, 42vh); /* десктоп — умеренный блок; landscape Android — ~4 комнаты */
+  overflow-y: auto;             /* вертикальная прокрутка внутри списка */
+  overflow-x: hidden;           /* горизонтальной прокрутки нет */
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px;
@@ -593,17 +1138,21 @@ h2::after {
   font-size: 13px;
 }
 
+/* Компактная пагинация под списком комнат */
 .lobby-nav {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 10px;
+  flex: none;
 }
 .lobby-page { color: var(--text-dim); font-size: 12px; letter-spacing: 1px; }
 
 /* Экран онлайн: основные кнопки — компактный горизонтальный ряд,
-   основную площадь отдана списку комнат */
+   основную площадь отдана списку комнат; от краёв экрана их отделяет
+   padding оверлея (не прилипают, не обрезаются) */
 #screen-online .menu {
+  flex: none;
   flex-direction: row;
   flex-wrap: wrap;
   justify-content: center;
@@ -617,6 +1166,32 @@ h2::after {
 }
 @media (pointer: coarse), (max-width: 900px) {
   #screen-online .menu-btn { padding: 7px 10px; font-size: 11px; letter-spacing: 1px; }
+}
+
+/* Низкие экраны (Android landscape 320–420px): лобби отдаёт всю высоту
+   списку комнат, промежутки и внутренние отступы аккуратно ужимаются,
+   фиксированные элементы остаются читаемыми и на своих местах */
+@media (max-height: 420px) {
+  #screen-online { gap: 6px; }
+  .lobby { flex: 1 1 auto; gap: 6px; }
+  .lobby-search { padding: 5px 12px; }
+  .lobby-row { padding: 4px 8px; }
+  .lobby-empty { padding: 10px 8px; }
+  #screen-online .menu-btn { padding: 6px 12px; }
+}
+@media (max-height: 340px) {
+  #screen-online {
+    gap: 5px;
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  #screen-online h2 { font-size: 17px; }
+  #screen-online h2::after { margin-top: 4px; }
+  #screen-online .online-status { font-size: 12.5px; margin: 0; }
+  .lobby { gap: 5px; margin: 0; }
+  .lobby-search { padding: 4px 12px; }
+  .lobby-list { padding: 4px; }
+  .lobby-row { padding: 3px 8px; }
 }
 
 /* Подпись-описание под пунктом главного меню */
@@ -767,6 +1342,23 @@ h2::after {
 
 #eb-decision .menu-btn { min-width: 280px; }
 
+/* Тот же паттерн затемнения, что у оверлея паузы: светлое сукно стола
+   просвечивает меньше, кнопки плотные и тёмные, но не глухие */
+#eb-decision {
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 40%, rgba(24, 40, 74, 0.40), transparent 70%),
+    rgba(4, 7, 16, 0.87);
+}
+#eb-decision .menu-btn {
+  background: linear-gradient(180deg, rgba(10, 16, 34, 0.80), rgba(7, 11, 24, 0.72));
+  box-shadow:
+    0 4px 18px rgba(0, 0, 10, 0.38),
+    inset 0 1px 0 rgba(210, 230, 255, 0.07);
+}
+#eb-decision .menu-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(15, 23, 48, 0.92), rgba(10, 15, 32, 0.84));
+}
+
 /* ---------- Панель подсказок управления (только Desktop) ---------- */
 
 .controls-hint {
@@ -870,24 +1462,19 @@ kbd {
 /* ---------- Доступность: уменьшенное движение ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .overlay { animation: none; }
-  .game-title { animation: none; }
-  .btn { transition: none; }
+  .overlay, .menu-overlay > * { animation: none; }
+  .game-title, .mm-title { animation: none; }
+  .btn, .mm-mode, .mm-ghost { transition: none; }
 }
 
 /* ---------- Компактный режим для низких окон: панель влезает без скролла ---------- */
 
 @media (max-height: 620px) {
-  #screen-menu, #screen-pause {
-    padding: 20px 40px 18px;
-    gap: 8px;
-  }
-  #screen-menu .subtitle { margin: -4px 0 6px; }
-  .game-title { font-size: 42px; }
+  #screen-pause { gap: 8px; }
   .menu { gap: 8px; }
   .menu-btn { padding-top: 8px; padding-bottom: 8px; }
   /* окно завершения: помещается в низкое окно без скролла */
-  #screen-match-over { gap: 5px; padding: 10px 16px; }
+  #screen-match-over { gap: 5px; }
   #screen-match-over h2 { font-size: 20px; }
   #screen-match-over .menu { gap: 6px; }
   #screen-match-over .menu-btn { padding-top: 7px; padding-bottom: 7px; }
@@ -980,30 +1567,36 @@ kbd {
   .joystick { display: block; }
 }
 
-/* Компактный HUD на сенсорных экранах и узких окнах */
+/* Компактный HUD на сенсорных экранах и узких окнах (Android landscape) */
 @media (pointer: coarse), (max-width: 900px) {
   #hud { padding: 6px 8px; }
-  #hud-panel { gap: 7px; padding: 5px 10px; border-radius: 12px; }
+  #hud-panel { gap: 7px; padding: 5px 10px; border-radius: 13px; }
   .hud-item { padding: 4px 9px; font-size: 12px; }
-  #power-wrap { gap: 6px; padding-left: 9px; }
-  #power-bar { width: 100px; height: 11px; }
-  #power-label { min-width: 40px; padding: 4px 6px; font-size: 11px; }
   #hud .btn { padding: 5px 12px; font-size: 12px; }
-  /* 8-Ball: компактные мини-шары и сообщение без роста высоты панели */
-  #hud-eb-balls { gap: 3px; padding: 3px 7px; }
-  .mini-ball { width: 12px; height: 12px; }
-  #hud-eb-eight { min-width: 28px; padding: 4px 8px; }
-  /* счёт серии в панели: компактнее, на очень узких — прячем имена */
-  #series-score { gap: 5px; padding: 3px 9px; }
-  .series-chip { font-size: 12px; }
-  .series-colon { font-size: 13px; }
-  #series-score .series-chip { max-width: 88px; overflow: hidden; text-overflow: ellipsis; }
+  /* плашка «Свободная тренировка / Тренировка по правилам» (#hud-level,
+     practice-only) на мобильных скрыта в обоих режимах практики —
+   освобождает ширину для ряда шаров; десктоп не затронут */
+  #hud-level { display: none; }
+  /* бейдж «Стол открыт / СПЛОШНЫЕ / ПОЛОСАТЫЕ» (#hud-eb-status, prb-only)
+   на мобильных скрыт в Rules Practice: освобождает ширину, чтобы ряд
+   шаров группы с восьмёркой не наезжал на кнопки панели */
+  #hud-eb-status { display: none; }
+  /* плашки игроков: компактнее, но различимость сохранена */
+  .player-plate { gap: 6px; height: 42px; padding: 0 8px; border-radius: 12px; }
+  .plate-avatar { width: 22px; height: 22px; }
+  .plate-avatar svg { width: 15px; height: 15px; }
+  .plate-name { font-size: 14px; font-weight: 700; }
+  /* размер групп шаров задаёт отдельный media (max-width: 1100px) выше */
+  /* таймер: компактный круг */
+  .turn-timer { width: 42px; height: 42px; }
+  .turn-timer .tt-num { font-size: 13px; }
+  /* кнопки: чуть меньше, зона нажатия сохранена */
+  .hud-btn { width: 36px; height: 36px; border-radius: 10px; }
+  .hud-btn svg { width: 17px; height: 17px; }
   /* компактные резервы ширины и тост на узких экранах */
   #hud-strokes { min-width: 70px; }
   #hud-balls { min-width: 104px; }
-  #hud-eb-status { min-width: 104px; }
-  #hud-eb-balls { min-width: 118px; }
-  #game-toast { top: 60px; font-size: 12px; padding: 7px 12px; }
+  #game-toast { top: 64px; font-size: 12px; padding: 7px 12px; }
   .joystick { width: 100px; height: 100px; }
   .joy-knob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
   .joystick.slider { height: 180px; }

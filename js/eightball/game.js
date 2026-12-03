@@ -38,14 +38,19 @@ import { createWorld, updateWorld, MAX_SPEED } from '../physics.js';
 import { computeAimPath, firstHit } from '../aim.js';
 import { makeLevel, mulberry32 } from './table.js';
 import {
-  createMatch, applyShot, placeCue, canPlaceCue, spotEight, resolveBreakEight,
-  resolveBreakFoul, chooseGroup, isOnEight, legalObjectBalls, GROUPS,
+  createMatch, applyShot, applyTurnTimeout, placeCue, canPlaceCue, spotEight,
+  resolveBreakEight, resolveBreakFoul, chooseGroup, isOnEight, legalObjectBalls,
+  GROUPS,
 } from './rules.js';
 import { STICK_DEAD, STICK_ROT_SPEED, STICK_GAMMA } from '../input.js';
+import { t } from '../i18n.js';
 
 const PULL_DEADZONE = 12;   // те же калибровки, что прежде
 const PULL_MAX = 260;
 const MIN_POWER = 0.02;
+
+/** Лимит времени на удар (HUD-таймер; сервер в online — авторитет). */
+export const TURN_TIME_MS = 60_000;
 
 export class EightBallGame {
   /**
@@ -73,6 +78,11 @@ export class EightBallGame {
     this.callPick = null;      // { ball } — выбранный шар, луза ещё не выбрана
     this._shotCall = null;     // call, зафиксированный в момент удара (для отчёта)
     this.onStateChange = null;
+    this.onNotice = null;      // тосты уровня партии (таймер хода и т.п.)
+    // Таймер хода: remainingMs тикает только в state 'play' (пауза
+    // останавливает, возобновление продолжает). В online (this.net) локальный
+    // таймер — ТОЛЬКО отображение: переход хода по таймауту делает сервер.
+    this.turnTime = { remainingMs: TURN_TIME_MS, armed: false };
   }
 
   setState(state) {
@@ -128,6 +138,8 @@ export class EightBallGame {
     this.manualCall = null;
     this.callPick = null;
     this._shotCall = null;
+    // новый ход (разбой) — полный лимит времени
+    this.turnTime = { remainingMs: TURN_TIME_MS, armed: true };
     // стартовое направление — на апекс пирамиды
     const cue = this.world.balls[0];
     const apex = this.world.balls[1];
@@ -514,6 +526,30 @@ export class EightBallGame {
   update(frameDt, input) {
     if (this.state !== 'play' || !this.world) return;
 
+    // ── таймер хода: 60 c на удар ─────────────────────────────────────
+    // Тикает только в 'play' (пауза/решения/завершение — стоп). Один
+    // истёкший лимит → ровно один переход хода (armed снимается до
+    // применения, затем ход соперника получает новый полный лимит).
+    // В online локально только отображение: авторитет — сервер (state:sync).
+    const tt = this.turnTime;
+    if (tt.armed && this.match && !this.match.pending && !this.match.over) {
+      tt.remainingMs -= frameDt * 1000;
+      if (tt.remainingMs <= 0) {
+        if (this.net) {
+          tt.remainingMs = 0; // ждём авторитетный state:sync от сервера
+        } else {
+          tt.armed = false;   // one-shot: без повторной обработки истечения
+          const res = applyTurnTimeout(this.match);
+          if (res.ok) {
+            this.match = res.state;
+            tt.remainingMs = TURN_TIME_MS;
+            tt.armed = true;
+            this.onNotice?.(t('rules.noticeTurnTimeout'));
+          }
+        }
+      }
+    }
+
     // размещение битка: предпросмотр мышью (палец — через canvas-события init)
     if (this.placing) {
       if (input?.mouse?.moved && input.mouse.inside) {
@@ -595,6 +631,9 @@ export class EightBallGame {
       this.setState('match-over');
       return;
     }
+    // новый ход у (возможно, того же) игрока — полный лимит времени;
+    // pending (решение) замораживает таймер до разрешения
+    this.turnTime = { remainingMs: TURN_TIME_MS, armed: !next.pending };
     if (next.ballInHand != null && !next.pending) this._reviveCueForPlacement();
   }
 
@@ -622,29 +661,29 @@ export class EightBallGame {
     if (p.type === 'break-eight') {
       return {
         title: p.scratch
-          ? 'Восьмёрка при разбое со скрэтчем — решение соперника'
-          : 'Восьмёрка забита при разбое — ваш выбор',
+          ? t('rules.decisionBreakEightScratch')
+          : t('rules.decisionBreakEight'),
         options: [
-          { label: 'Выставить на точку', action: 'respot' },
-          { label: 'Переиграть разбой', action: 'rerack' },
+          { label: t('rules.decisionRespot'), action: 'respot' },
+          { label: t('rules.decisionRerack'), action: 'rerack' },
         ],
       };
     }
     if (p.type === 'break-foul') {
       return {
-        title: 'Неправильный разбой — решение соперника',
+        title: t('rules.decisionBreakFoul'),
         options: [
-          { label: 'Играть с позиции', action: 'accept' },
-          { label: 'Переиграть разбой', action: 'rerack' },
+          { label: t('rules.decisionAccept'), action: 'accept' },
+          { label: t('rules.decisionRerack'), action: 'rerack' },
         ],
       };
     }
     if (p.type === 'group-choice') {
       return {
-        title: 'Забиты шары обеих групп — выберите группу',
+        title: t('rules.decisionGroupChoice'),
         options: [
-          { label: 'Сплошные (1–7)', action: GROUPS.SOLIDS },
-          { label: 'Полосатые (9–15)', action: GROUPS.STRIPES },
+          { label: t('rules.decisionSolids'), action: GROUPS.SOLIDS },
+          { label: t('rules.decisionStripes'), action: GROUPS.STRIPES },
         ],
       };
     }
@@ -670,6 +709,10 @@ export class EightBallGame {
     if (!res.ok) return false;
     this.match = res.state;
     if (this.match.eightSpotted) this._respotEight();
+    if (!this.match.pending && !this.match.over) {
+      // решение принято — новый ход с полным лимитом времени
+      this.turnTime = { remainingMs: TURN_TIME_MS, armed: true };
+    }
     if (this.match.ballInHand != null && !this.match.pending && !this.match.over) {
       this._reviveCueForPlacement();
     }
@@ -679,7 +722,9 @@ export class EightBallGame {
   /** Имя игрока для HUD (переопределяется режимами). */
   playerName(idx) {
     const p = this.players[idx] ?? 'human';
-    return p === 'bot' ? 'Компьютер' : p === 'remote' ? 'Соперник' : `Игрок ${idx + 1}`;
+    return p === 'bot' ? t('computer.playerName')
+      : p === 'remote' ? t('computer.remoteName')
+        : t('computer.playerNamed', { n: idx + 1 });
   }
 
   /** Текст статуса для HUD (с точки зрения ЛОКАЛЬНОГО игрока). */
@@ -688,19 +733,19 @@ export class EightBallGame {
     if (this.match.over) {
       // перспектива: локальный игрок (online — net.myIndex), иначе человек — игрок 0
       const me = this.net?.myIndex ?? 0;
-      return this.match.over.winner === me ? 'Победа!' : 'Поражение';
+      return this.match.over.winner === me ? t('rules.statusVictory') : t('rules.statusDefeat');
     }
     if (this.match.pending) return this.getDecision()?.title ?? '';
     if (this.placing) {
       return this.match.ballInHand === 'kitchen'
-        ? 'Шар в руке: поставьте биток за линией дома'
-        : 'Шар в руке: поставьте биток в любую точку';
+        ? t('rules.statusBallInHandKitchen')
+        : t('rules.statusBallInHandAnywhere');
     }
-    if (isOnEight(this.match)) return 'Ваша группа расчищена — бейте восьмёрку!';
-    if (this.match.phase === 'break') return 'Разбой';
-    if (this.match.phase === 'open') return 'Стол открыт';
+    if (isOnEight(this.match)) return t('rules.statusOnEight');
+    if (this.match.phase === 'break') return t('rules.statusBreak');
+    if (this.match.phase === 'open') return t('rules.statusOpen');
     return this.match.groups[this.match.currentPlayer] === GROUPS.SOLIDS
-      ? 'Ваша группа: сплошные (1–7)' : 'Ваша группа: полосатые (9–15)';
+      ? t('rules.statusSolids') : t('rules.statusStripes');
   }
 
   // ------------------------- интеграция с main.js -------------------------

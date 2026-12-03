@@ -28,6 +28,7 @@ import { EightBallGame } from '../eightball/game.js';
 import { NetClient, DEFAULT_SERVER_URL } from './client.js';
 import { MSG } from './protocol.js';
 import { PHYSICS_DT, MAX_SPEED, updateWorld, isSettled } from '../physics.js';
+import { t } from '../i18n.js';
 
 export const ONLINE_STATUS = {
   OFFLINE: 'offline',       // не подключён
@@ -43,8 +44,23 @@ const REPLAY_MAX_STEPS = 60 * 60 * 2; // предохранитель: 2 мин�
 // IEEE-точно (см. physics.js)
 const hyp2 = (x, y) => Math.sqrt(x * x + y * y);
 
+/** Кратчайшая разница углов в (-π, π]. */
+const _angleDiff = (a, b) => {
+  let d = (a - b) % (2 * Math.PI);
+  if (d > Math.PI) d -= 2 * Math.PI;
+  if (d <= -Math.PI) d += 2 * Math.PI;
+  return d;
+};
+/** Нормализация угла в (-π, π]. */
+const _normalizeAngle = (a) => {
+  let r = a % (2 * Math.PI);
+  if (r > Math.PI) r -= 2 * Math.PI;
+  if (r <= -Math.PI) r += 2 * Math.PI;
+  return r;
+};
+
 export class OnlineGame extends EightBallGame {
-  constructor({ client = null, url = DEFAULT_SERVER_URL, playerName = 'Игрок' } = {}) {
+  constructor({ client = null, url = DEFAULT_SERVER_URL, playerName = null } = {}) {
     super({ callShot: true, players: ['human', 'remote'] });
     this.mode = 'online';
     this.client = client ?? new NetClient({ url });
@@ -63,6 +79,16 @@ export class OnlineGame extends EightBallGame {
     this._inFlightShotId = null;  // shotId, чей state:sync ещё не применён
     this._appliedShotId = 0;      // последний ПРИМЕНЁННЫЙ shotId (защита от дублей)
     this._syncTimeoutSec = 8;     // страховой таймаут отложенного state:sync
+    // ── синхронизация прицеливания соперника (aim) ──
+    this.peerAim = null;          // { angle, power, age, rAngle, rPower } или null
+    this._aimNet = {              // исходящий throttle (см. _syncAimOut)
+      lastSent: 0, lastAngle: null, lastPower: 0, active: false,
+    };
+    // ── рука соперника при выставлении битка (cue:move) ──
+    this.peerCue = null;          // { x, y, age, rx, ry, shown } или null
+    this._cueNet = {              // исходящий throttle (см. _syncCueOut)
+      lastSent: 0, last: false, x: 0, y: 0,
+    };
     // ── лобби: локальное отображение реестра комнат (данные — только
     //    с сервера: lobby:list / lobby:lookup / lobby:update) ──
     this.lobby = {
@@ -84,6 +110,15 @@ export class OnlineGame extends EightBallGame {
     this._rematchSent = false; // своё предложение отправлено (защита от дублей)
     this._lobbyBusy = false;      // защита от двойного create/join
     this._wireClient();
+  }
+
+  /**
+   * Имя для HELLO: явное (задано тестами/режимом) или локализованное
+   * «Игрок»/«Player» НА МОМЕНТ отправки — переключение языка без
+   * перезагрузки меняет и имя, которое увидит соперник в лобби.
+   */
+  _helloName() {
+    return this.net.playerName ?? t('practice.playerName');
   }
 
   /** Пока намерение удара в пути — прицеливание заблокировано. */
@@ -151,13 +186,15 @@ export class OnlineGame extends EightBallGame {
     this._setStatus(ONLINE_STATUS.OFFLINE); // canAct() = false сразу
     this.net.roomId = null;
     this.net.peerName = null;
-    this.onNotice?.('СОЕДИНЕНИЕ ПОТЕРЯНО');
+    this.onNotice?.(t('connection.connLost'));
     // временные состояния текущего удара: без сброса isAiming остаётся
     // заблокированным (_awaitingShot) и реплей зависает
     this._replay = null;
     this._awaitingShot = false;
     this._inFlightShotId = null;
     this.cancelCharge();
+    this._clearPeerAim(); // соединение потеряно — чужой луч недействителен
+    this._clearPeerCue();  // и рука соперника тоже
     this.world && (this.world.trace = null);
     this._peerLeftTimer = setTimeout(() => {
       this._peerLeftTimer = null;
@@ -238,7 +275,7 @@ export class OnlineGame extends EightBallGame {
         this.rematchOffer = null;
         this._rematchSent = false;
         if (msg.by !== this.net.myIndex) {
-          this.onNotice?.('СОПЕРНИК ОТКАЗАЛСЯ ОТ РЕВАНША');
+          this.onNotice?.(t('connection.rematchDeclined'));
         }
         this.onRematch?.(null);
         break;
@@ -267,12 +304,51 @@ export class OnlineGame extends EightBallGame {
         // сервер отклонил удар: откат к последнему авторитетному состоянию
         this._rollbackShot(msg.reason ?? null, msg.shotId);
         break;
+      case MSG.AIM: {
+        // прицеливание соперника (сервер релеит только от игрока на ходу
+        // и только в живой партии). Некорректный кадр — тихий игнор.
+        if (this.net.status !== ONLINE_STATUS.PLAYING) break;
+        if (msg.active === false) { this._clearPeerAim(); this._clearPeerCue(); break; }
+        const angle = msg.angle;
+        if (typeof angle !== 'number' || !Number.isFinite(angle)) break;
+        let power = msg.power;
+        if (typeof power !== 'number' || !Number.isFinite(power)) power = 0;
+        power = Math.max(0, Math.min(1, power));
+        // текущие интерполированные значения сохраняем — без рывка кадра;
+        // shown — монотонное «время жизни» луча (не сбрасывается пакетами,
+        // чтобы прозрачность не мерцала на каждом входящем обновлении)
+        const prev = this.peerAim;
+        this.peerAim = {
+          angle, power, age: 0,
+          rAngle: prev ? prev.rAngle : angle,
+          rPower: prev ? prev.rPower : 0,
+          shown: prev ? prev.shown : 0,
+        };
+        break;
+      }
       case MSG.CUE_PLACED:
         if (this.world && Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
           this.world.balls[0].x = msg.x;
           this.world.balls[0].y = msg.y;
         }
+        this._clearPeerCue(); // позиция подтверждена — рука соперника исчезает
         break;
+      case MSG.CUE_MOVE: {
+        // рука соперника при выставлении битка (сервер релеит только от
+        // игрока на ходу с активным ball in hand). Некорректный кадр — тихий игнор.
+        if (this.net.status !== ONLINE_STATUS.PLAYING) break;
+        const cx = msg.x, cy = msg.y;
+        if (typeof cx !== 'number' || typeof cy !== 'number'
+            || !Number.isFinite(cx) || !Number.isFinite(cy)) break;
+        const prev = this.peerCue;
+        this.peerCue = {
+          x: cx, y: cy, age: 0,
+          rx: prev ? prev.rx : cx,   // отрисованная (интерполированная) позиция
+          ry: prev ? prev.ry : cy,
+          shown: prev ? prev.shown : 0, // монотонное «время жизни» — без мерцания
+        };
+        break;
+      }
       case MSG.MATCH_OVER:
         // victory конкретного удара: буферизуется до конца реплея,
         // чтобы экран победы не появился раньше остановки шаров
@@ -283,14 +359,32 @@ export class OnlineGame extends EightBallGame {
         }
         this._applyMatchOver(msg);
         break;
+      case MSG.PAUSE: {
+        // Единое состояние паузы от сервера: применяем у себя как есть.
+        // Время хода — из payload (на паузе заморожено, на возобновлении
+        // сдвинуто на длительность паузы сервером).
+        if (this.net.status !== ONLINE_STATUS.PLAYING) break;
+        const paused = msg.paused === true;
+        if (msg.turn && Number.isFinite(msg.turn.remainingMs)) {
+          this.turnTime = {
+            remainingMs: Math.max(0, msg.turn.remainingMs),
+            armed: !paused,
+          };
+        }
+        if (paused && this.state !== 'pause') this.setState('pause');
+        else if (!paused && this.state === 'pause') this.setState('play');
+        break;
+      }
       case MSG.PEER_LEFT: {
         // соперник ушёл (явный LEAVE или разрыв): заморозка ввода и
         // НЕМЕДЛЕННОЕ уведомление — тост живёт свой срок и не гасится
         // переходами экранов (ui.js хранит _toastUntil)
         this._setStatus(ONLINE_STATUS.OFFLINE); // canAct() = false сразу
-        const who = this.net.peerName ?? 'Соперник';
+        this._clearPeerAim(); // соперник ушёл — его прицеливание невалидно
+        this._clearPeerCue();  // и его рука тоже
+        const who = this.net.peerName ?? t('computer.remoteName');
         this.net.peerName = null;
-        this.onNotice?.(`${who.toUpperCase()} ПОКИНУЛ КОМНАТУ`);
+        this.onNotice?.(t('connection.peerLeft', { name: who.toUpperCase() }));
         if (this._peerLeftTimer) clearTimeout(this._peerLeftTimer);
         if (this.state === 'play') {
           // соперник ушёл из матча: партия заморожена (canAct требует
@@ -312,7 +406,7 @@ export class OnlineGame extends EightBallGame {
         // (playing), завершена (finished) или заполнена
         this._setStatus(ONLINE_STATUS.ERROR, {
           code: 'room-full',
-          message: 'Комната занята или недоступна для входа',
+          message: t('connection.roomBusy'),
         });
         break;
       case MSG.LOBBY_ROOMS:
@@ -391,7 +485,7 @@ export class OnlineGame extends EightBallGame {
     try {
       this._setStatus(ONLINE_STATUS.CONNECTING);
       await this.client.connect();
-      this.client.send({ type: MSG.HELLO, name: this.net.playerName });
+      this.client.send({ type: MSG.HELLO, name: this._helloName() });
       this.requestLobbyRooms(1);
       return true;
     } catch (e) {
@@ -435,7 +529,7 @@ export class OnlineGame extends EightBallGame {
     if (!this.connectionAvailable) {
       this._setStatus(ONLINE_STATUS.ERROR, {
         code: 'unavailable',
-        message: 'Онлайн-сервер ещё не реализован — подключение недоступно',
+        message: t('connection.offlineNotImplemented'),
       });
       return false;
     }
@@ -444,7 +538,7 @@ export class OnlineGame extends EightBallGame {
     try {
       this._setStatus(ONLINE_STATUS.CONNECTING);
       await this.client.connect();
-      this.client.send({ type: MSG.HELLO, name: this.net.playerName });
+      this.client.send({ type: MSG.HELLO, name: this._helloName() });
       this.client.send({ type: MSG.ROOM_CREATE });
       return true;
     } catch (e) {
@@ -460,7 +554,7 @@ export class OnlineGame extends EightBallGame {
     if (!this.connectionAvailable) {
       this._setStatus(ONLINE_STATUS.ERROR, {
         code: 'unavailable',
-        message: 'Онлайн-сервер ещё не реализован — подключение недоступно',
+        message: t('connection.offlineNotImplemented'),
       });
       return false;
     }
@@ -469,7 +563,7 @@ export class OnlineGame extends EightBallGame {
     try {
       this._setStatus(ONLINE_STATUS.CONNECTING);
       await this.client.connect();
-      this.client.send({ type: MSG.HELLO, name: this.net.playerName });
+      this.client.send({ type: MSG.HELLO, name: this._helloName() });
       this.client.send({ type: MSG.ROOM_JOIN, roomId });
       return true;
     } catch (e) {
@@ -540,6 +634,8 @@ export class OnlineGame extends EightBallGame {
     this._awaitingShot = false;
     this._inFlightShotId = null;
     this._appliedShotId = 0;
+    this._clearPeerAim(); // новая партия — чужой луч из прошлой не показываем
+    this._clearPeerCue();  // и рука из прошлой партии тоже
     this._saveSnapshot(); // начальная расстановка — первый откат при отказе
     this._setStatus(ONLINE_STATUS.PLAYING);
   }
@@ -599,11 +695,22 @@ export class OnlineGame extends EightBallGame {
       if (this._inFlightShotId === msg.shotId) this._inFlightShotId = null;
       this._replay = null; // авторитетный снапшот завершает любой реплей
     }
+    this._clearPeerAim(); // ход, скорее всего, сменился — устаревший луч недопустим
+    this._clearPeerCue();  // рука тоже привязана к ходу выставляющего
     this.match = msg.match;
     this.strokes = msg.match.shotCount ?? this.strokes;
     // причина фола последнего удара — для HUD (из авторитетного отчёта)
     if (msg.lastResult !== undefined) {
       this.lastFoul = msg.lastResult?.foul ? msg.lastResult.foulReason : null;
+    }
+    // таймер хода: сервер — авторитет времени; клиенты только отображают
+    // оставшееся время и дорасчитывают его локально до следующего sync
+    if (msg.turn && Number.isFinite(msg.turn.remainingMs)) {
+      this.turnTime = { remainingMs: msg.turn.remainingMs, armed: true };
+    }
+    // истечение лимита обработал сервер (ровно один переход хода) — тост
+    if (msg.lastResult?.turnTimeout) {
+      this.onNotice?.(t('rules.noticeTurnTimeout'));
     }
     if (msg.balls) {
       for (const b of msg.balls) {
@@ -638,6 +745,8 @@ export class OnlineGame extends EightBallGame {
     if (Array.isArray(msg.series)) this.series = msg.series;
     if (msg.winner === 0 || msg.winner === 1) {
       this.matchResult = { winner: msg.winner, reason: msg.reason };
+      this._clearPeerAim(); // партия завершена — прицеливание не показываем
+      this._clearPeerCue();  // и рука тоже
       if (this.match) {
         this.match.over = this.matchResult;
         this.match.phase = 'over';
@@ -702,6 +811,8 @@ export class OnlineGame extends EightBallGame {
     this.cancelCharge();
     this.callPick = null;
     this.manualCall = null;
+    this._clearPeerAim(); // удар начался — чужой/старый луч больше не показываем
+    this._clearPeerCue();  // и рука тоже (биток уже подтверждён до удара)
     cue.vx = vx0; cue.vy = vy0;
     cue.sinking = null; cue.active = true;
     this.world.sleeping = false;
@@ -780,9 +891,159 @@ export class OnlineGame extends EightBallGame {
   update(dt, input) {
     if (this._replay && !this._replay.done) {
       this._replayTick(dt);
+      this._syncAimOut(dt, input); // удар мог прервать прицеливание — погасить луч
       return;
     }
     super.update(dt, input);
+    this._syncAimOut(dt, input);   // отправка моего прицеливания (throttle)
+    this._syncCueOut();            // отправка позиции битка при выставлении (throttle)
+    this._peerAimTick(dt);         // интерполяция и устаревание чужого прицела
+    this._peerCueTick(dt);         // интерполяция и устаревание чужой руки
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  //  Синхронизация прицеливания (aim): монохромный луч соперника.
+  //  Передаются только угол и сила (расклад битка уже одинакова благодаря
+  //  state:sync / cue:placed). Клиент шлёт не чаще 20 Гц и только при
+  //  изменениях; принимающая сторона интерполирует угол/силу — движение
+  //  плавное без рывков между пакетами.
+  // ─────────────────────────────────────────────────────────────────────
+
+  static AIM_SEND_INTERVAL_MS = 50;  // ≥20 Гц — не чаще
+  static AIM_IDLE_INTERVAL_MS = 150; // keep-alive при неизменном прицеле
+  static AIM_TTL_SEC = 1.5;          // чужой луч гаснет без обновлений
+
+  static CUE_SEND_INTERVAL_MS = 50;      // перетаскивание битка: ≥20 Гц — не чаще
+  static CUE_KEEPALIVE_MS = 600;         // keepalive при неподвижной мыши (~1.7 Гц)
+  static CUE_TTL_SEC = 3.0;              // чужая рука гаснет без обновлений (с запасом на сеть)
+
+  /** Активно ли прицеливание локального игрока прямо сейчас (луч виден). */
+  _aimActiveNow(input) {
+    if (this.net.status !== ONLINE_STATUS.PLAYING) return false;
+    if (!this.isAiming || !this.world) return false;
+    // тот же критерий видимости луча, что у рендера: наведение мыши,
+    // джойстик поворота или заряд силы
+    const ls = input?.stick?.left;
+    const touchAiming = (ls && ls.id !== null) || !!input?.charging;
+    return !!(input?.mouse.inside || touchAiming);
+  }
+
+  /** Исходящий throttle: шлём aim при изменениях, но не чаще 20 Гц. */
+  _syncAimOut(dt, input) {
+    void dt;
+    const a = this._aimNet;
+    if (this.net.status !== ONLINE_STATUS.PLAYING || this.client.status !== 'open') {
+      a.active = false;
+      return;
+    }
+    const active = this._aimActiveNow(input);
+    if (!active) {
+      // управление отпущено / выполнен удар / ход ушёл — одно погашение
+      if (a.active) {
+        a.active = false;
+        a.lastAngle = null;
+        this.client.send({ type: MSG.AIM, active: false });
+      }
+      return;
+    }
+    const angle = this.aim.angle;
+    const power = this.charging ? Math.max(0, Math.min(1, this.aim.power)) : 0;
+    const now = performance.now();
+    const minGap = a.active ? OnlineGame.AIM_SEND_INTERVAL_MS : 0;
+    if (now - a.lastSent < minGap) return;
+    const turned = a.lastAngle == null
+      || Math.abs(_angleDiff(angle, a.lastAngle)) > 0.01;   // ≈0.6°
+    const powered = Math.abs(power - a.lastPower) > 0.005;
+    const keepAlive = now - a.lastSent > OnlineGame.AIM_IDLE_INTERVAL_MS;
+    if (!turned && !powered && !keepAlive) return;
+    a.lastSent = now;
+    a.lastAngle = angle;
+    a.lastPower = power;
+    a.active = true;
+    this.client.send({ type: MSG.AIM, angle, power, active: true });
+  }
+
+  /** Приёмный тик: интерполяция угла/силы и устаревание без обновлений. */
+  _peerAimTick(dt) {
+    const pa = this.peerAim;
+    if (!pa) return;
+    pa.age += dt;
+    pa.shown = (pa.shown ?? 0) + dt; // монотонно: для плавного появления луча
+    // чужой ход закончился / удар начался — лучу на моём столе не место
+    const myTurn = this.match?.currentPlayer === this.net.myIndex;
+    if (pa.age > OnlineGame.AIM_TTL_SEC || myTurn || this.shotInProgress) {
+      this.peerAim = null;
+      return;
+    }
+    // плавная интерполяция (короткая дуга угла), без рывков между пакетами
+    const k = 1 - Math.exp(-dt * 18);
+    pa.rAngle = _normalizeAngle(pa.rAngle + _angleDiff(pa.angle, pa.rAngle) * k);
+    pa.rPower += (pa.power - pa.rPower) * k;
+  }
+
+  /** Сброс отображения прицеливания соперника (ход/удар/уход/переподключение). */
+  _clearPeerAim() {
+    this.peerAim = null;
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  //  Синхронизация выставления битка (cue:move): серая рука соперника.
+  //  Пока локальный игрок перетаскивает биток (ball in hand), шлём его
+  //  позицию (throttle 20 Гц, только при изменении). Соперник рисует ту
+  //  же руку (SVG-курсор, серая полупрозрачная) и биток на её месте.
+  //  Очистку делает CUE_PLACED (подтверждение), смена хода, state:sync,
+  //  удар/реплей, конец партии, уход соперника или TTL 3 с — зависших
+  //  указателей не остаётся.
+  // ─────────────────────────────────────────────────────────────────────
+
+  /**
+   * Исходящий throttle позиции битка при выставлении. При движении — кадры
+   * изменений (≤20 Гц); при неподвижной мыши — keepalive раз в ~600 мс
+   * (иначе TTL на принимающей стороне погасил бы неподвижную руку).
+   * Отдельный «стоп»-кадр не нужен: placing завершается подтверждением
+   * (уходит CUE_PLACED и у обоих чистится) либо сменой хода/партии
+   * (общие очистки + TTL).
+   */
+  _syncCueOut() {
+    const c = this._cueNet;
+    const active = this.net.status === ONLINE_STATUS.PLAYING
+      && this.client.status === 'open'
+      && this.placing && this.world;
+    if (!active) { c.last = false; return; }
+    const cue = this.world.balls[0];
+    const now = performance.now();
+    if (now - c.lastSent < OnlineGame.CUE_SEND_INTERVAL_MS) return;
+    const moved = !c.last || c.x !== cue.x || c.y !== cue.y;
+    // без движения шлём только редкий keepalive — не каждый кадр
+    if (!moved && now - c.lastSent < OnlineGame.CUE_KEEPALIVE_MS) return;
+    c.lastSent = now;
+    c.last = true;
+    c.x = cue.x;
+    c.y = cue.y;
+    this.client.send({ type: MSG.CUE_MOVE, x: cue.x, y: cue.y });
+  }
+
+  /** Приёмный тик: интерполяция позиции руки и устаревание без обновлений. */
+  _peerCueTick(dt) {
+    const pc = this.peerCue;
+    if (!pc) return;
+    pc.age += dt;
+    pc.shown = (pc.shown ?? 0) + dt;
+    // ход вернулся ко мне / удар начался — руке на моём столе не место
+    const myTurn = this.match?.currentPlayer === this.net.myIndex;
+    if (pc.age > OnlineGame.CUE_TTL_SEC || myTurn || this.shotInProgress) {
+      this.peerCue = null;
+      return;
+    }
+    // плавная интерполяция позиции (как у peerAim), без рывков между пакетами
+    const k = 1 - Math.exp(-dt * 18);
+    pc.rx += (pc.x - pc.rx) * k;
+    pc.ry += (pc.y - pc.ry) * k;
+  }
+
+  /** Сброс отображения руки соперника (подтверждение/ход/удар/уход/TTL). */
+  _clearPeerCue() {
+    this.peerCue = null;
   }
 
   /**
@@ -798,6 +1059,8 @@ export class OnlineGame extends EightBallGame {
     this._replay = null;
     this._awaitingShot = false;
     this._inFlightShotId = null;
+    this._clearPeerAim(); // откат к снимку — чужой луч мог устареть
+    this._clearPeerCue();  // и рука могла устареть
     this.cancelCharge();
     this.shotInProgress = false;
     this.manualCall = null;
@@ -870,6 +1133,21 @@ export class OnlineGame extends EightBallGame {
     super.restartLevel();
   }
 
+  /**
+   * Пауза в сетевом матче: намерение уходит серверу, ЕДИНОЕ состояние
+   * приходит в pause-рассылке (ставит/снимает паузу у ОБОИХ). Локально
+   * состояние не меняем — сервер источник истины; повторные нажатия
+   * идемпотентны на сервере. Вне сетевой партии — обычная локальная пауза.
+   */
+  pause() {
+    if (this.net.status !== ONLINE_STATUS.PLAYING) return super.pause();
+    if (this.client.status !== 'open' || this.match?.over) return;
+    this.client.send({
+      type: MSG.PAUSE,
+      action: this.state === 'pause' ? 'resume' : 'pause',
+    });
+  }
+
   /** Ответ на pending-ситуацию: решение уходит серверу. */
   resolveDecision(action) {
     // в сетевой партии правила применяет ТОЛЬКО сервер: локально решение
@@ -885,7 +1163,7 @@ export class OnlineGame extends EightBallGame {
 
   /** Имена игроков для HUD. */
   playerName(idx) {
-    if (idx === this.net.myIndex) return 'Вы';
-    return this.net.peerName ?? 'Соперник';
+    if (idx === this.net.myIndex) return t('multiplayer.you');
+    return this.net.peerName ?? t('computer.remoteName');
   }
 }

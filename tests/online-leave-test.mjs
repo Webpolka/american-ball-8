@@ -1,3 +1,4 @@
+import './helpers/i18n.mjs'; // словари локализации для Node (до UI-проверок)
 /**
  * tests/online-leave-test.mjs — явный выход из комнаты (ожидание и матч):
  *

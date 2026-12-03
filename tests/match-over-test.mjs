@@ -1,3 +1,4 @@
+import './helpers/i18n.mjs'; // словари локализации для Node (до UI-проверок)
 /**
  * tests/match-over-test.mjs — определение победителя и проигравшего.
  *

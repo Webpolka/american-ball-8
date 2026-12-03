@@ -324,21 +324,18 @@ up('left', 2);
   check('D4 после отпускания шторка закрыта (0%)', veil.style.height === '100.0%');
   check('D5 бегунок вернулся вниз', knobR.style.transform === 'translateY(100.0px)');
 
-  // HUD: точное значение силы в процентах
+  // HUD: полоса силы удалена из панели (Premium HUD); сила — только
+  // в состоянии игры (game.aim.power), правый джойстик её и показывает
   UI.game = game;
   UI.els = {
     hudLevel: makeElement(), hudStrokes: makeElement(), hudBalls: makeElement(),
-    powerFill: makeElement(), powerLabel: makeElement(),
   };
   game.aim.power = 0.35;
-  UI.updateHUD();
-  check('D6 HUD показывает 35%', UI.els.powerLabel.textContent === '35%',
-    UI.els.powerLabel.textContent);
+  UI.updateHUD(); // не падает без power-элементов
   game.aim.power = 1;
   UI.updateHUD();
-  check('D7 HUD показывает 100%', UI.els.powerLabel.textContent === '100%');
-  check('D8 полоса силы синхронна (width 100%)',
-    UI.els.powerFill.style.width === '100%');
+  check('D6 updateHUD работает без полосы силы (элементы удалены)',
+    UI.els.powerFill === undefined && UI.els.powerLabel === undefined);
 }
 
 // ---------- 11. Десктоп не затронут ----------
@@ -389,7 +386,8 @@ up('left', 2);
     && css.includes('@media (orientation: portrait) and (pointer: coarse)'));
   check('L6 старая механика прицеливания касанием поля удалена',
     !inputSrc.includes("addEventListener('touchstart'"));
-  check('L8 HUD: элемент процентов силы', html.includes('id="power-label"'));
+  check('L8 полоса силы удалена из панели (сила — на правом джойстике)',
+    !html.includes('id="power-label"') && !css.includes('#power-bar'));
   check('L9 canvas имеет touch-action: none', /touch-action:\s*none/.test(css));
   check('L10 canvas и #app на весь экран (без letterbox-полос)',
     /#app\s*\{[^}]*width: 100%;[^}]*height: 100%;/.test(css));
@@ -407,11 +405,12 @@ up('left', 2);
   check('L14 игровой вид по bbox столов (960×580) — стол крупнее',
     /GAME_VIEW = \{ x: 160, y: 70, w: 960, h: 580 \}/.test(rendererSrc));
   // резерв места под панели HUD и подсказок
-  check('L15.1 resize принимает topInset/bottomInset (резерв под панели)',
-    rendererSrc.includes('resize(cw, ch, topInset = 0, bottomInset = 0)'));
+  check('L15.1 resize принимает topInset/bottomInset + vAlign (резерв под панели)',
+    rendererSrc.includes('resize(cw, ch, topInset = 0, bottomInset = 0, vAlign')
+    && rendererSrc.includes("'end'"));
   const mainSrc = fs.readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
   check('L15.2 main.js измеряет панели HUD и подсказок и передаёт отступы',
-    mainSrc.includes('Renderer.resize(cw, ch, topInset, bottomInset)')
+    mainSrc.includes("Renderer.resize(cw, ch, topInset, bottomInset, isTouchDevice ? 'end' : 'center')")
     && mainSrc.includes('controls-hint') && mainSrc.includes('hud-panel'));
   {
     // поведенческая проверка: стол целиком между панелями, зазоры минимальны

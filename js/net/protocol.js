@@ -49,6 +49,24 @@
  *   → { type: 'decision', action }            — ответ на pending-ситуацию
  *         ('accept'|'respot'|'rerack'|группа). При rerack сервер
  *         пересоздаёт расстановку и рассылает match:restart.
+ *   → { type: 'aim', angle, power, active }   — прицеливание игрока на ходу
+ *         (throttle ~20 Гц на клиенте): направление луча (угол, радианы),
+ *         сила удара 0..1 (0 — не заряжена), active: false — управление
+ *         отпущено (луч соперника скрыть). Позиция битка не передаётся —
+ *         оба клиента уже имеют одинаковую раскладку (state:sync /
+ *         cue:placed). Сервер проверяет: матч идёт, sender — игрок на ходу;
+ *         релеится только сопернику, отправителю не возвращается.
+ *   ← { type: 'aim', angle, power, active }   — то же, сопернику.
+ *   → { type: 'pause', action }               — 'pause' | 'resume': намерение
+ *         игрока. Сервер — источник истины: единое состояние паузы для
+ *         ОБЕИХ сторон. Повторные/одновременные запросы идемпотентны
+ *         (рассылка только при реальной смене состояния). Пауза во время
+ *         удара (шары в движении) игнорируется.
+ *   ← { type: 'pause', paused, by, turn }     — paused: true|false; by —
+ *         index инициатора; turn: { remainingMs } — оставшееся время хода
+ *         на момент смены состояния (на паузе время «заморожено» на
+ *         сервере, на возобновлении дедлайн сдвигается на длительность
+ *         паузы — время хода не теряется).
  *   ← { type: 'match:restart', seed }         — переигранный разбой:
  *         полная новая расстановка по seed (клиент вызывает startMatch).
  *   ← { type: 'match:over', winner, reason, shotId? } — shotId привязывает
@@ -89,6 +107,9 @@ export const MSG = {
   MATCH_START: 'match:start',
   CUE_PLACE: 'cue:place',
   CUE_PLACED: 'cue:placed',
+  CUE_MOVE: 'cue:move',   // перетаскивание битка (ball in hand): релей позиции сопернику
+  AIM: 'aim',
+  PAUSE: 'pause',
   SHOT: 'shot',
   SHOT_ACCEPTED: 'shot:accepted',
   SHOT_REJECTED: 'shot:rejected',

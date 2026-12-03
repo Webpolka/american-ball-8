@@ -1,3 +1,4 @@
+import './helpers/i18n.mjs'; // словари локализации для Node (до UI-проверок)
 /**
  * tests/eightball-game-test.mjs — интеграционные тесты этапа 3:
  * EightBallGame + реальная физика + движок правил WPA.
@@ -398,18 +399,22 @@ console.log('G13. Practice: свободная игра без строгих п
   check('режим practice', g.mode === 'practice' && g.match === null);
   check('удар разрешён сразу', g.isAiming === true);
   check('все 15 шаров на столе', g.ballsRemaining() === 15);
-  // удар мимо всех шаров — НЕ фол в свободной игре
-  stage(g, { cue: { x: 300, y: 300 }, balls: [] });
+  // удар мимо всех шаров — НЕ фол в свободной игре (на столе есть шар —
+  // пустой стол означал бы завершение тренировки)
+  stage(g, { cue: { x: 300, y: 300 }, balls: [[9, 700, 200]] });
   shootAndSettle(g, -Math.PI / 2, 0.4);
   check('промах не считается фолом', g.lastFoul === null);
   check('партия не завершается', g.state === 'play' && g.matchResult === null);
-  // забитие шаров
+  // забитие шаров: последний (единственный на столе) шар завершает тренировку
   stage(g, { cue: { x: 300, y: 300 }, balls: [[1, 441.99, 348.37]] });
   shootAndSettle(g, Math.atan2(248, 728), 0.65);
-  check('шар 1 забит без правил', g.world.balls[1].active === false && g.state === 'play');
+  check('шар 1 забит без правил', g.world.balls[1].active === false);
+  check('последний шар завершает тренировку автоматически', g.state === 'match-over'
+    && g.matchResult?.winner === 0 && g.matchResult?.reason === 'practice-complete');
   check('остаток шаров для HUD (в stage-сценарии забит единственный шар)', g.ballsRemaining() === 0);
+  g.restartLevel();
   // скрэтч: биток возвращается на стол
-  stage(g, { cue: { x: 300, y: 300 }, balls: [] });
+  stage(g, { cue: { x: 300, y: 300 }, balls: [[9, 700, 200]] });
   shootAndSettle(g, Math.atan2(248, 728), 0.5);
   check('биток реактивирован после скрэтча', g.world.balls[0].active === true);
   check('биток за линией дома (центр дома)', g.world.balls[0].x <= 440);

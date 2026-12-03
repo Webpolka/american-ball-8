@@ -16,6 +16,7 @@
  */
 
 import { MSG, ERR, parseFrame, encodeFrame, isValidMessage } from './protocol.js';
+import { t } from '../i18n.js';
 
 /** URL сервера по умолчанию: сервер ещё не развёрнут. */
 export const DEFAULT_SERVER_URL = null;
@@ -64,7 +65,7 @@ export class NetClient {
     if (this.unavailable) {
       const err = {
         code: ERR.UNAVAILABLE,
-        message: 'Онлайн-сервер ещё не настроен — подключение недоступно',
+        message: t('connection.clientNotConfigured'),
       };
       this._setStatus('error', err);
       return Promise.reject(err);
@@ -124,20 +125,20 @@ export class NetClient {
         // соединение закрылось до открытия — подключение не состоялось
         if (!settled) {
           this._queue.length = 0;
-          settle(reject, { code: ERR.UNAVAILABLE, message: 'Соединение закрыто до открытия' });
+          settle(reject, { code: ERR.UNAVAILABLE, message: t('connection.closedBeforeOpen') });
         }
       });
       ws.addEventListener?.('error', () => {
         if (this.ws !== ws) return;
         if (this.status !== 'open') {
-          fail({ code: ERR.UNAVAILABLE, message: 'Сервер недоступен' });
+          fail({ code: ERR.UNAVAILABLE, message: t('connection.serverUnavailable') });
         }
       });
       // таймаут: зависшее соединение не должно оставлять вечный 'connecting'
       timer = setTimeout(() => {
         if (!settled) {
           try { ws.close?.(); } catch { /* уже закрыт */ }
-          fail({ code: ERR.UNAVAILABLE, message: 'Таймаут подключения' });
+          fail({ code: ERR.UNAVAILABLE, message: t('connection.connectTimeout') });
         }
       }, CONNECT_TIMEOUT_MS);
       // заглушки без addEventListener (тесты) имитируют вручную

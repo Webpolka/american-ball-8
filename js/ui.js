@@ -1,11 +1,14 @@
 /**
- * ui.js — экраны, меню, HUD. Все тексты — на русском.
+ * ui.js — экраны, меню, HUD. Все тексты — через i18n (locales/*.json).
  * V2: самостоятельная игра American 8-Ball; главное меню — три режима
  * (Practice / Vs Computer / Online). Упоминаний Lunar Ball и кампании нет.
  */
 
 import { STATE, MODES } from './states.js';
 import { ballStyle8 } from './renderer.js';
+import { isOnEight } from './eightball/rules.js';
+import * as I18n from './i18n.js';
+const t = I18n.t;
 
 const SCREEN_BY_STATE = {
   [STATE.MENU]: 'screen-menu',
@@ -35,8 +38,6 @@ export const UI = {
       hudLevel: document.getElementById('hud-level'),
       hudStrokes: document.getElementById('hud-strokes'),
       hudBalls: document.getElementById('hud-balls'),
-      powerFill: document.getElementById('power-fill'),
-      powerLabel: document.getElementById('power-label'),
       setVolume: document.getElementById('set-volume'),
       setMute: document.getElementById('set-mute'),
       setSfx: document.getElementById('set-sfx'),
@@ -45,14 +46,24 @@ export const UI = {
       setMusicVolume: document.getElementById('set-music-volume'),
       setQuality: document.getElementById('set-quality'),
       setAim: document.getElementById('set-aim'),
-      // 8-Ball HUD
+      // 8-Ball HUD: плашки игроков + круговой таймер хода
       hudPanel: document.getElementById('hud-panel'),
       hudEbStatus: document.getElementById('hud-eb-status'),
       hudEbBalls: document.getElementById('hud-eb-balls'),
-      hudEbEight: document.getElementById('hud-eb-eight'),
+      hudPrBalls: document.getElementById('hud-pr-balls'),
       hudEbP0: document.getElementById('hud-eb-p0'),
       hudEbP1: document.getElementById('hud-eb-p1'),
+      plateAvatar0: document.getElementById('plate-avatar-0'),
+      plateAvatar1: document.getElementById('plate-avatar-1'),
+      plateName0: document.getElementById('plate-name-0'),
+      plateName1: document.getElementById('plate-name-1'),
+      plateBalls0: document.getElementById('plate-balls-0'),
+      plateBalls1: document.getElementById('plate-balls-1'),
+      turnTimer: document.getElementById('turn-timer'),
+      turnTimerNum: document.getElementById('turn-timer-num'),
       toast: document.getElementById('game-toast'),
+      roomBadge: document.getElementById('room-badge'),
+      roomBadgeCode: document.getElementById('room-badge-code'),
       ebDecision: document.getElementById('eb-decision'),
       ebDecisionTitle: document.getElementById('eb-decision-title'),
       ebDecisionButtons: document.getElementById('eb-decision-buttons'),
@@ -66,10 +77,7 @@ export const UI = {
       onSearch: document.getElementById('online-search'),
       onRooms: document.getElementById('online-rooms'),
       lobbyPage: document.getElementById('lobby-page'),
-      // серия и реванш
-      seriesScore: document.getElementById('series-score'),
-      seriesMe: document.getElementById('series-me'),
-      seriesOp: document.getElementById('series-op'),
+      // серия (экран завершения) и реванш
       moSeries: document.getElementById('mo-series'),
       rematchBtn: document.getElementById('btn-rematch'),
       rematchStatus: document.getElementById('rematch-status'),
@@ -80,6 +88,8 @@ export const UI = {
 
     this.bindActions();
     game.onStateChange = (s) => this.onState(s);
+    // бейдж номера комнаты: клик — копировать код (мультиплеер)
+    this.els.roomBadge?.addEventListener('click', () => this.copyRoomCode());
     // реактивный поиск по коду комнаты (без кнопки)
     this._searchTimer = null;
     this.els.onSearch?.addEventListener('input', () => {
@@ -90,6 +100,121 @@ export const UI = {
         this.game?.searchRooms?.(value);
       }, 200);
     });
+
+    // мгновенное обновление интерфейса при смене языка: статические
+    // data-i18n элементы + перерендер активного экрана и HUD. Партия,
+    // таймер и соединение не затрагиваются.
+    I18n.onChange(() => this.onLanguageChange());
+    this.renderLanguageSwitch();
+    this.bindLanguageSwitch();
+  },
+
+  /** Смена языка: перевести статические элементы и перерисовать экран. */
+  onLanguageChange() {
+    I18n.applyDOM(document);
+    this.renderLanguageSwitch();
+    const state = this.currentState;
+    if (state == null) return;
+    if (state === STATE.PLAY) this.updateHUD();
+    else if (state === STATE.PAUSE) this.updateHUD();
+    else if (state === STATE.MATCH_OVER) this.showMatchOver();
+    else if (state === STATE.ONLINE) {
+      this.updateOnlineScreen();
+      if (this._lastLobby) this.renderLobby(this._lastLobby);
+    }
+  },
+
+  /**
+   * Переключатель языка в главном меню: компактная кнопка (код языка +
+   * шеврон) есть в HTML сразу, JS только обновляет её содержимое и строит
+   * список из реестра I18N.LANGUAGES — новый язык появляется сам, без
+   * правок UI и без пустого контейнера при первой отрисовке.
+   */
+  renderLanguageSwitch() {
+    const btn = document.getElementById('lang-btn');
+    const code = document.getElementById('lang-btn-code');
+    const menu = document.getElementById('lang-menu');
+    if (!btn || !menu) return;
+    const active = I18n.getLang();
+    const meta = I18n.LANGUAGES.find((l) => l.code === active) ?? I18n.LANGUAGES[0];
+    if (code) code.textContent = meta?.name ?? String(active ?? '').toUpperCase();
+    // пункты списка — один раз на состав реестра
+    if (menu.childElementCount !== I18n.LANGUAGES.length) {
+      menu.innerHTML = '';
+      for (const m of I18n.LANGUAGES) {
+        const opt = document.createElement('button');
+        opt.className = 'lang-option';
+        opt.type = 'button';
+        opt.dataset.lang = m.code;
+        opt.textContent = m.native;
+        // DOM-стабы тестов не реализуют setAttribute — не обязателен
+        if (typeof opt.setAttribute === 'function') {
+          opt.setAttribute('role', 'option');
+          opt.setAttribute('aria-label', m.native);
+        }
+        opt.addEventListener('click', () => {
+          this.audio?.click();
+          this.closeLangMenu();
+          I18n.setLang(m.code); // мгновенно, без перезагрузки
+        });
+        menu.appendChild(opt);
+      }
+    }
+    const opts = typeof menu.querySelectorAll === 'function'
+      ? menu.querySelectorAll('.lang-option') : [];
+    for (const opt of opts) {
+      const selected = opt.dataset.lang === active;
+      opt.classList.toggle('active', selected);
+      if (typeof opt.setAttribute === 'function') {
+        opt.setAttribute('aria-selected', String(selected));
+      }
+    }
+  },
+
+  /** Открыть/закрыть список языков (кнопка-шеврон). */
+  bindLanguageSwitch() {
+    const btn = document.getElementById('lang-btn');
+    const menu = document.getElementById('lang-menu');
+    if (!btn || !menu) return;
+    btn.addEventListener('click', (e) => {
+      e?.stopPropagation?.();
+      this.toggleLangMenu();
+    });
+    // клик вне переключателя закрывает список; Escape — тоже (с фокусом
+    // обратно на кнопке — доступность с клавиатуры). В DOM-стабах тестов
+    // document.addEventListener может отсутствовать.
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('click', () => this.closeLangMenu());
+      document.addEventListener('keydown', (e) => {
+        if (e?.key === 'Escape' && !menu.classList.contains('hidden')) {
+          this.closeLangMenu();
+          btn.focus?.();
+        }
+      });
+    }
+  },
+
+  toggleLangMenu() {
+    const btn = document.getElementById('lang-btn');
+    const menu = document.getElementById('lang-menu');
+    if (!btn || !menu) return;
+    const wasHidden = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !wasHidden); // был скрыт → показать
+    if (typeof btn.setAttribute === 'function') {
+      btn.setAttribute('aria-expanded', String(wasHidden));
+    }
+    document.getElementById('lang-switch')?.classList.toggle('open', wasHidden);
+  },
+
+  closeLangMenu() {
+    const btn = document.getElementById('lang-btn');
+    const menu = document.getElementById('lang-menu');
+    if (!btn || !menu) return;
+    menu.classList.add('hidden');
+    if (typeof btn.setAttribute === 'function') {
+      btn.setAttribute('aria-expanded', 'false');
+    }
+    document.getElementById('lang-switch')?.classList.remove('open');
   },
 
   /** Полноэкранный режим (кнопка ⛶ в HUD). Вход сопровождаем локом
@@ -132,11 +257,26 @@ export const UI = {
       case 'diff-easy':     this.onDifficultySelect?.('easy'); break;
       case 'diff-medium':   this.onDifficultySelect?.('medium'); break;
       case 'diff-hard':     this.onDifficultySelect?.('hard'); break;
-      case 'settings':      g.setState(STATE.SETTINGS); this.loadSettingsForm(); break;
+      case 'settings':
+        // запомнить, откуда открыты настройки: из партии — «НАЗАД» вернёт
+        // в паузу, из меню — в главное меню
+        this._settingsReturn = this.currentState ?? null;
+        g.setState(STATE.SETTINGS); this.loadSettingsForm(); break;
+      case 'settings-back':
+        if (this._settingsReturn === STATE.PLAY || this._settingsReturn === STATE.PAUSE) {
+          g.setState(STATE.PAUSE); // матч не бросаем, таймер хода на паузе
+        } else {
+          this.onModeSwitch?.(null);
+        }
+        break;
       case 'about':         g.setState(STATE.ABOUT); break;
       case 'back-to-menu':  this.onModeSwitch?.(null); break; // null → главное меню
       case 'pause':         g.pause(); break;
-      case 'resume':        g.setState(STATE.PLAY); break;
+      // «Продолжить» — через pause(): в соло это тоггл в 'play'; в мультиплеере
+      // намерение уходит серверу, и единое снятие паузы приходит ОБОИМ
+      // (прямое setState здесь оставляло сервер в паузе: чужое окно висело,
+      // а таймер нажавшего тикал до 0 и зависал без state:sync)
+      case 'resume':        g.pause(); break;
       case 'restart':       g.restartLevel(); break;
       case 'fullscreen':    this.toggleFullscreen(); break;
       // онлайн
@@ -182,6 +322,7 @@ export const UI = {
   },
 
   onState(state) {
+    this.currentState = state; // для возврата из настроек в правильный экран
     document.querySelectorAll('.screen').forEach((el) => el.classList.add('hidden'));
     const id = SCREEN_BY_STATE[state];
     if (id) document.getElementById(id)?.classList.remove('hidden');
@@ -190,7 +331,12 @@ export const UI = {
       window.dispatchEvent(new Event('resize'));
     }
     if (state === STATE.PLAY) this.updateHUD();
-    else this._hideToast(); // устаревшие сообщения не переживают смену экрана
+    else {
+      this._hideToast(); // устаревшие сообщения не переживают смену экрана
+      // пауза/конец партии: такт таймера и пульс цифр полностью сброшены
+      this._timerSec = null;
+      this.els.turnTimer?.classList.remove('pulse');
+    }
     if (state === STATE.PAUSE) {
       // кнопка выхода из комнаты — только в онлайн-режиме (у игры есть net);
       // «НОВАЯ РАССТАНОВКА» в онлайне скрыта: расстановку задаёт сервер
@@ -202,12 +348,10 @@ export const UI = {
     if (state === STATE.MATCH_OVER) this.showMatchOver();
     else this._moSoundDone = false; // новый матч — звук победы снова доступен
     if (state === STATE.ONLINE) this.updateOnlineScreen();
-    // счёт серии виден только в игровых состояниях
-    if (state !== STATE.PLAY && state !== STATE.PAUSE && state !== STATE.MATCH_OVER) {
-      this.els.seriesScore?.classList.add('hidden');
-    }
     // музыка: приглушение в паузе, плавный возврат при продолжении
     this.audio?.setPaused?.(state === STATE.PAUSE);
+    // бейдж номера комнаты: только в живой мультиплеерной партии
+    this.updateRoomBadge();
   },
 
   /**
@@ -221,46 +365,63 @@ export const UI = {
     const winner = over?.winner ?? 0;
     const reason = over?.reason ?? null;
 
-    // тренировочные режимы: нет победы/поражения — есть результат тренировки
+    // тренировочные режимы: результат тренировки без второго игрока
     if (g.mode === 'practice' || g.mode === 'practice-rules') {
-      this.els.moTitle.textContent = 'ТРЕНИРОВКА ЗАВЕРШЕНА';
+      const won = (over?.winner ?? 0) === 0;
+      this.els.moTitle.textContent = won ? t('results.practiceComplete') : t('results.practiceFailed');
       this.els.moWinner?.classList.add('hidden');
       this.els.moLoser?.classList.add('hidden');
-      this.els.moReason?.classList.add('hidden');
-      this.els.moStats.textContent =
-        `Все шары и восьмёрка забиты · Удары: ${g.strokes}`;
-      this.audio?.win();
+      // код причины → ключ перевода (codes стабильны, текст — в словаре)
+      const PRACTICE_FAIL = {
+        'eight-too-early': 'results.failEightTooEarly',
+        'foul-on-eight': 'results.failFoulOnEight',
+        'eight-off-table': 'results.failEightOffTable',
+        'eight-wrong-pocket': 'results.failEightWrongPocket',
+      };
+      if (!won && reason && PRACTICE_FAIL[reason]) {
+        this.els.moReason?.classList.remove('hidden');
+        this.els.moReason.textContent = t(PRACTICE_FAIL[reason]);
+      } else {
+        this.els.moReason?.classList.add('hidden');
+      }
+      this.els.moStats.textContent = g.mode === 'practice'
+        ? t('results.freeDone', { n: g.strokes })
+        : t('results.rulesDone', { n: g.strokes });
+      if (!this._moSoundDone) {
+        if (won) this.audio?.win();
+        this._moSoundDone = true;
+      }
       return;
     }
 
-    const winnerName = g.playerName?.(winner) ?? `Игрок ${winner + 1}`;
-    const loserName = g.playerName?.(1 - winner) ?? `Игрок ${2 - winner}`;
+    const winnerName = g.playerName?.(winner) ?? t('computer.playerNamed', { n: winner + 1 });
+    const loserName = g.playerName?.(1 - winner) ?? t('computer.playerNamed', { n: 2 - winner });
     const me = g.net?.myIndex ?? 0; // локальный игрок (online), иначе человек — игрок 0
     const iWon = winner === me;
 
     // причина формулируется по факту: чей именно удар/нарушение привели
     // к результату — победитель забил ИЛИ проигравший нарушил
     const REASONS = {
-      'eight-pocketed': `${winnerName} забил восьмёрку по правилам`,
-      'eight-too-early': `${loserName} забил восьмёрку раньше времени`,
-      'foul-on-eight': `${loserName} нарушил правила при забитии восьмёрки`,
-      'eight-wrong-pocket': `${loserName} забил восьмёрку не в объявленную лузу`,
-      'eight-off-table': `${loserName} выбил восьмёрку за пределы стола`,
+      'eight-pocketed': t('results.reasonEightPocketed', { name: winnerName }),
+      'eight-too-early': t('results.reasonEightTooEarly', { name: loserName }),
+      'foul-on-eight': t('results.reasonFoulOnEight', { name: loserName }),
+      'eight-wrong-pocket': t('results.reasonEightWrongPocket', { name: loserName }),
+      'eight-off-table': t('results.reasonEightOffTable', { name: loserName }),
     };
 
-    this.els.moTitle.textContent = iWon ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ';
+    this.els.moTitle.textContent = iWon ? t('results.victory') : t('results.defeat');
     // победитель, проигравший и причина — отдельные читаемые строки
     this.els.moWinner?.classList.remove('hidden');
     this.els.moLoser?.classList.remove('hidden');
-    this.els.moWinner.textContent = `Победил: ${winnerName}`;
-    this.els.moLoser.textContent = `Проиграл: ${loserName}`;
+    this.els.moWinner.textContent = t('results.winnerIs', { name: winnerName });
+    this.els.moLoser.textContent = t('results.loserIs', { name: loserName });
     if (REASONS[reason]) {
       this.els.moReason?.classList.remove('hidden');
       this.els.moReason.textContent = REASONS[reason];
     } else {
       this.els.moReason?.classList.add('hidden');
     }
-    this.els.moStats.textContent = `Удары: ${g.strokes}`;
+    this.els.moStats.textContent = t('results.stats', { n: g.strokes });
     // звук победы — один раз на партию: модалка может перерисовываться
     // (повторный match:over/state:sync обновляют счёт серии на экране)
     if (iWon && !this._moSoundDone) {
@@ -291,23 +452,16 @@ export const UI = {
   },
 
   /**
-   * Счёт серии (Online): элемент панели HUD (между сторонами игроков) +
-   * при needText — запись в текстовый элемент (экран завершения).
-   * Принадлежность чисел — подписи имён сторон.
+   * Счёт серии (Online): ТОЛЬКО текстовый элемент экрана завершения
+   * партии (в верхней панели счёта серии больше нет).
    */
   updateSeriesScore(visible, textEl = null) {
     const g = this.game;
-    const show = !!visible && !!g?.net && Array.isArray(g?.series);
-    this.els.seriesScore?.classList.toggle('hidden', !show);
-    if (!show) return;
+    if (!visible || !g?.net || !Array.isArray(g?.series) || !textEl) return;
     const me = g.net.myIndex ?? 0;
     const my = g.series.find((s) => s.index === me)?.score ?? 0;
     const op = g.series.find((s) => s.index !== me)?.score ?? 0;
-    this._setText(this.els.seriesMe, `${g.playerName?.(me) ?? 'ВЫ'} ${my}`);
-    this._setText(this.els.seriesOp, `${op} ${g.playerName?.(1 - me) ?? 'СОПЕРНИК'}`);
-    if (textEl) {
-      this._setText(textEl, `СЧЁТ СЕРИИ  ${my} : ${op}`);
-    }
+    this._setText(textEl, t('results.series', { my, op }));
   },
 
   /**
@@ -331,17 +485,17 @@ export const UI = {
     }
     if (offer.fromMe) {
       box.classList.add('hidden');
-      this._setText(status, 'Ждём согласия соперника…');
+      this._setText(status, t('results.waitingRematch'));
       status.classList.remove('hidden');
     } else {
       status.classList.add('hidden');
-      this._setText(this.els.rematchOfferText, 'СОПЕРНИК ПРЕДЛАГАЕТ РЕВАНШ');
+      this._setText(this.els.rematchOfferText, t('results.opponentOffers'));
       const s = offer.series;
       if (Array.isArray(s)) {
         const me = g.net?.myIndex ?? 0;
         const my = s.find((x) => x.index === me)?.score ?? 0;
         const op = s.find((x) => x.index !== me)?.score ?? 0;
-        this._setText(this.els.rematchOfferScore, `СЧЁТ СЕРИИ  ${my} : ${op}`);
+        this._setText(this.els.rematchOfferScore, t('results.series', { my, op }));
       }
       box.classList.remove('hidden');
     }
@@ -350,73 +504,155 @@ export const UI = {
   updateHUD() {
     const g = this.game;
     if (!g.world) return;
-    // счёт серии (только Online): постоянная строка под HUD
-    if (g.net) this.updateSeriesScore(true);
-    // индикатор силы удара: полоса + точное значение в процентах (общий)
-    const p = g.aim ? g.aim.power : 0;
-    this.els.powerFill.style.width = `${Math.round(p * 100)}%`;
-    if (this.els.powerLabel) {
-      this.els.powerLabel.textContent = `${Math.round(p * 100)}%`;
-    }
 
     if (g.mode === 'practice') { this.updateHUDPractice(); return; }
     if (g.mode === 'practice-rules') { this.updateHUDRulesPractice(); return; }
     this.els.hudPanel?.classList.toggle('hud--eb', true);
+    this.els.hudPanel?.classList.remove('hud--prb');
     this.updateHUD8Ball();
+    this.updateTurnTimer();
   },
 
-  /** Показать/скрыть 8-Ball-элементы HUD (HTML прячет их по умолчанию). */
-  _setEbVisible(visible, { eight = true, players = true } = {}) {
-    const els = ['hudEbStatus', 'hudEbBalls'];
-    if (eight) els.push('hudEbEight');
-    if (players) els.push('hudEbP0', 'hudEbP1');
-    for (const k of els) this.els[k]?.classList.toggle('hidden', !visible);
+  /** Круговой таймер хода: число + прогресс-линия + цветовые пороги. */
+  updateTurnTimer() {
+    const t = this.game?.turnTime;
+    const wrap = this.els.turnTimer;
+    if (!wrap) return;
+    const remaining = Math.max(0, t?.armed ? t.remainingMs : 0);
+    const sec = Math.ceil(remaining / 1000);
+    const num = this.els.turnTimerNum;
+    if (num && num.textContent !== String(sec)) num.textContent = String(sec);
+    // прогресс: полный круг = 60 c (2πr ≈ 106.8 при r=17)
+    const C = 106.8;
+    const svgDot = wrap.querySelector?.('.tt-progress');
+    if (svgDot && svgDot.style) svgDot.style.strokeDashoffset = String(C * (1 - Math.min(1, remaining / 60000)));
+    wrap.classList.toggle('warn', t?.armed && remaining <= 15_000 && remaining > 5_000);
+    wrap.classList.toggle('danger', t?.armed && remaining <= 5_000);
+    // Предупреждение на последних 15 секундах: ровно один такт в секунду.
+    // Триггер — изменение целой секунды ОСТАВШЕГОСЯ серверного времени
+    // (remainingMs синхронизируется state:sync) → у обоих игроков онлайн
+    // сигнал и пульс совпадают по серверному времени. Один такт за смену
+    // секунды (this._timerSec) — параллельные циклы исключены.
+    // Гейт по state === 'play': в паузе/конце партии ни звука, ни пульса.
+    const warning = this.game.state === 'play'
+      && t?.armed && remaining <= 15_000 && remaining > 0;
+    if (warning) {
+      if (sec !== this._timerSec) {
+        this._timerSec = sec;
+        this.audio?.tickWarning?.();            // мягкий «пик» — раз в секунду
+        wrap.classList.remove('pulse');          // рестарт анимации: такт пульса
+        void wrap.offsetWidth;                   // совпадает со звуком
+        wrap.classList.add('pulse');
+      }
+    } else if (this._timerSec != null) {
+      // пауза / конец времени / смена игрока / конец партии — полный сброс
+      this._timerSec = null;
+      wrap.classList.remove('pulse');
+    }
+  },
+
+  /**
+   * Ряд мини-шаров в HUD-строке (общий для тренировочных режимов):
+   * цвет и номер у каждого шара; `potted` — номера забитых (затемняются,
+   * места в ряду сохраняются). Восьмёрка — отдельный финальный шар.
+   */
+  _renderHudBallRow(box, nums, remainingSet, { eight = false, eightReady = false } = {}) {
+    if (!box) return;
+    box.innerHTML = '';
+    for (const n of nums) {
+      const st = ballStyle8(n);
+      const dot = document.createElement('span');
+      dot.className = 'mini-ball ' + (st.type === 'stripe' ? 'stripe' : 'solid');
+      if (remainingSet && !remainingSet.has(n)) dot.classList.add('potted');
+      dot.dataset.num = String(n);
+      dot.title = String(n);
+      dot.style.background = st.type === 'stripe'
+        ? `linear-gradient(180deg, #f3f5fa 0 20%, ${st.base} 20% 80%, #f3f5fa 80% 100%)`
+        : st.base;
+      box.appendChild(dot);
+    }
+    if (eight) {
+      const el = document.createElement('span');
+      el.className = 'mini-ball eight' + (eightReady ? ' ready' : '');
+      el.dataset.num = '8';
+      el.title = t('practice.finalEight');
+      el.style.marginLeft = '8px'; // визуально отделена от группы
+      box.appendChild(el);
+    }
   },
 
   updateHUDPractice() {
     const g = this.game;
-    this._setText(this.els.hudLevel, 'СВОБОДНАЯ ТРЕНИРОВКА');
-    this._setText(this.els.hudStrokes, `Удары: ${g.strokes}`);
-    this._setText(this.els.hudBalls, `Шары: ${g.ballsRemaining?.() ?? 0}`);
-    this.els.hudPanel?.classList.remove('hud--eb');
-    this._setEbVisible(false);
+    this._setText(this.els.hudLevel, t('hud.freeTitle'));
+    this._setText(this.els.hudStrokes, t('hud.strokes', { n: g.strokes }));
+    this._setText(this.els.hudBalls, t('hud.balls', { n: g.ballsRemaining?.() ?? 0 }));
+    // ряд группы/открытого стола — только в Rules Practice (в HTML элементы
+    // созданы с классом hidden: показываем только здесь)
+    this.els.hudEbStatus?.classList.add('hidden');
+    this.els.hudEbBalls?.classList.add('hidden');
+    this.els.hudPrBalls?.classList.remove('hidden');
+    // одна компактная линия из всех 15 шаров: свой цвет и номер у каждого,
+    // забитые затемняются, индикаторы всегда на своих местах
+    const row = this.els.hudPrBalls;
+    if (row) {
+      const potted = [];
+      for (let n = 1; n <= 15; n++) {
+        const b = g.world?.balls[n];
+        if (b && !b.active) potted.push(n);
+      }
+      const key = `fp|${potted.join(',')}`;
+      if (key !== row.dataset.rowKey) {
+        row.dataset.rowKey = key;
+        this._renderHudBallRow(row, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+          new Set(potted));
+      }
+    }
+    this.els.hudPanel?.classList.remove('hud--eb', 'hud--prb');
     this.els.ebDecision?.classList.add('hidden');
   },
 
-  /** HUD Rules Practice: одиночная тренировка по правилам (без ходов). */
+  /** HUD Rules Practice: одиночная партия по правилам (без смены игрока). */
   updateHUDRulesPractice() {
     const g = this.game;
-    this._setText(this.els.hudLevel, 'ТРЕНИРОВКА ПО ПРАВИЛАМ');
-    this._setText(this.els.hudStrokes, `Удары: ${g.strokes}`);
-    this._setText(this.els.hudBalls, `Шары: ${g.ballsRemaining?.() ?? 0}`);
-    this.els.hudPanel?.classList.toggle('hud--eb', true);
-    this._setEbVisible(true, { players: false }); // игрок один — без сторон
-
     const s = g.match;
-    const open = !s || (s.remaining.solids.length + s.remaining.stripes.length) > 0;
-    this._setText(this.els.hudEbStatus, open ? 'ЗАБЕЙТЕ ВСЕ ШАРЫ' : 'ВОСЬМЁРКА');
+    this._setText(this.els.hudLevel, t('hud.rulesTitle'));
+    this._setText(this.els.hudStrokes, t('hud.strokes', { n: g.strokes }));
+    this._setText(this.els.hudBalls, t('hud.balls', { n: g.ballsRemaining?.() ?? 0 }));
+    this.els.hudPrBalls?.classList.add('hidden'); // ряд 15 шаров — только Free Practice
+    // панель группы видима только в Rules Practice (в HTML — class="hidden")
+    this.els.hudEbStatus?.classList.remove('hidden');
+    this.els.hudEbBalls?.classList.remove('hidden');
+    this.els.hudPanel?.classList.remove('hud--eb');
+    this.els.hudPanel?.classList.toggle('hud--prb', true);
 
-    // мини-шары остатка (все объектные, без групп)
-    const nums = s ? [...s.remaining.solids, ...s.remaining.stripes] : [];
-    const key = `rp|${nums.join(',')}`;
+    // одна компактная панель игрока: до назначения группы — открытый стол
+    // (все оставшиеся шары); после — семь шаров своей группы (забитые
+    // затемнены); восьмёрка — отдельно, как финальная цель
+    const grp = s?.groups?.[0] ?? null;
+    const onEight = g.isOnEight?.() ?? false;
+    this._setText(this.els.hudEbStatus,
+      onEight ? t('practice.eight')
+        : grp === 'solids' ? t('practice.solids')
+          : grp === 'stripes' ? t('practice.stripes')
+            : t('practice.tableOpen'));
+
+    const nums = grp
+      ? (grp === 'solids' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15])
+      : (s ? [...s.remaining.solids, ...s.remaining.stripes] : []);
+    const remainingSet = grp ? new Set(s.remaining[grp]) : null;
+    const groupCleared = grp ? nums.every((n) => !remainingSet.has(n)) : false;
+    const key = `rp|${grp}|${nums.join(',')}|${remainingSet ? [...remainingSet].join(',') : ''}|${onEight}`;
     if (key !== this._ebBallsKey) {
       this._ebBallsKey = key;
-      this.els.hudEbBalls.innerHTML = '';
-      for (const n of nums) {
-        const st = ballStyle8(n);
-        const dot = document.createElement('span');
-        dot.className = 'mini-ball ' + (st.type === 'stripe' ? 'stripe' : 'solid');
-        dot.dataset.num = String(n);
-        dot.title = String(n);
-        dot.style.background = st.type === 'stripe'
-          ? `linear-gradient(180deg, #f3f5fa 0 20%, ${st.base} 20% 80%, #f3f5fa 80% 100%)`
-          : st.base;
-        this.els.hudEbBalls.appendChild(dot);
-      }
+      // восьмёрка видна всегда (она на столе и при открытом столе): после
+      // назначения группы — отдельно как финальная цель, подсвечена, когда
+      // группа расчистена и осталась только она
+      this._renderHudBallRow(this.els.hudEbBalls, nums, remainingSet,
+        { eight: true, eightReady: groupCleared && onEight });
     }
 
     // сообщения: фол + статус тренировки (тост поверх игры, не в HUD)
-    const foul = this.FOUL_TEXT[g.lastFoul] ?? null;
+    const foul = this.foulText(g.lastFoul);
     const msg = [foul, g.statusText()].filter(Boolean).join(' · ');
     if (msg !== this._ebToastMsg) {
       this._ebToastMsg = msg;
@@ -426,92 +662,110 @@ export const UI = {
     this.els.ebDecision?.classList.add('hidden'); // решений (ходов) нет
   },
 
-  /** Русский текст причины фола (коды — из rules.js checkFoul). */
-  FOUL_TEXT: {
-    'scratch': 'Биток в лузе — фол',
-    'no-contact': 'Промах — фол',
-    'wrong-first-contact': 'Фол: первым задет чужой шар',
-    'no-rail-after-contact': 'Фол: нет касания борта',
-    'cue-off-table': 'Фол: биток за столом',
-    'ball-off-table': 'Фол: шар за столом',
-    'illegal-break': 'Фол: неправильный разбой',
+  /** Локализованный текст причины фола (коды — из rules.js checkFoul). */
+  foulText(code) {
+    const KEYS = {
+      'scratch': 'rules.foulScratch',
+      'no-contact': 'rules.foulNoContact',
+      'wrong-first-contact': 'rules.foulWrongFirstContact',
+      'no-rail-after-contact': 'rules.foulNoRail',
+      'cue-off-table': 'rules.foulCueOffTable',
+      'ball-off-table': 'rules.foulBallOffTable',
+      'illegal-break': 'rules.foulIllegalBreak',
+    };
+    return (code && KEYS[code]) ? t(KEYS[code]) : null;
   },
 
   /**
    * HUD 8-Ball (Vs Computer / Online). Все данные — из состояния правил,
    * без собственного подсчёта. Обновление DOM — только при изменении.
    */
+  /**
+   * HUD 8-Ball (Vs Computer / Online): две одинаковые плашки (аватар + имя
+   * + 7 шаров группы) и круговой таймер хода. Активный игрок — изумрудная
+   * рамка (без текстовых бейджей). Все данные — из состояния правил,
+   * без собственного подсчёта.
+   */
+  /**
+   * Ряд шаров группы в плашке игрока: solid 1–7 / stripe 9–15 в правильной
+   * последовательности; забитые приглушены, место в ряду сохраняют. До
+   * назначения групп — 7 нейтральных точек. Когда группа расчищена, в её
+   * конце появляется восьмёрка (подсвечена, когда этому игроку можно бить).
+   */
+  _renderPlateBalls(idx, grp, s) {
+    const box = idx === 0 ? this.els.plateBalls0 : this.els.plateBalls1;
+    if (!box) return;
+    const numbers = grp
+      ? (grp === 'solids' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15])
+      : [];
+    const remainingSet = grp ? new Set(s.remaining[grp]) : null;
+    const onEight = grp ? isOnEight(s, idx) : false;
+    // подсветка восьмёрки — только когда она доступна И очередь этого игрока
+    const eightReady = onEight && s.currentPlayer === idx;
+    const key = `${grp}|${remainingSet ? [...remainingSet].join(',') : ''}|${onEight}|${eightReady}`;
+    if (key === box.dataset.plateKey) return;
+    box.dataset.plateKey = key;
+    box.innerHTML = '';
+    if (!grp) {
+      // нейтральное состояние: группы ещё не назначены после разбоя
+      for (let i = 0; i < 7; i++) {
+        const dot = document.createElement('span');
+        dot.className = 'mini-ball neutral';
+        box.appendChild(dot);
+      }
+      return;
+    }
+    for (const n of numbers) {
+      const st = ballStyle8(n);
+      const dot = document.createElement('span');
+      dot.className = 'mini-ball ' + (st.type === 'stripe' ? 'stripe' : 'solid');
+      if (!remainingSet.has(n)) dot.classList.add('potted');
+      dot.dataset.num = String(n);
+      dot.title = String(n);
+      dot.style.background = st.type === 'stripe'
+        ? `linear-gradient(180deg, #f3f5fa 0 20%, ${st.base} 20% 80%, #f3f5fa 80% 100%)`
+        : st.base;
+      box.appendChild(dot);
+    }
+    if (numbers.every((n) => !remainingSet.has(n))) {
+      const eight = document.createElement('span');
+      eight.className = 'mini-ball eight' + (eightReady ? ' ready' : '');
+      eight.dataset.num = '8';
+      eight.title = t('practice.eight');
+      box.appendChild(eight);
+    }
+  },
+
   updateHUD8Ball() {
     const g = this.game;
-    this._setText(this.els.hudLevel, 'АМЕРИКАНСКАЯ 8-КА');
-    this._setText(this.els.hudStrokes, `Удары: ${g.strokes}`);
-
     const s = g.match;
     if (!s) return;
+    // тренировочные элементы HUD в матчевых режимах скрыты
+    this.els.hudEbStatus?.classList.add('hidden');
+    this.els.hudEbBalls?.classList.add('hidden');
+    this.els.hudPrBalls?.classList.add('hidden');
     if (s !== this._ebToastMatch) { this._ebToastMatch = s; this._ebToastMsg = null; }
-    this._setEbVisible(true);
 
-    // ── чей ход ──
-    const turn = g.playerName?.(s.currentPlayer) ?? `Игрок ${s.currentPlayer + 1}`;
-    this._setText(this.els.hudBalls, `Ход: ${turn}`);
-
-    // ── постоянные стороны игроков: группа каждого — на своей стороне HUD
-    // (позиция чипа привязана к индексу игрока и НЕ меняется при смене
-    // хода; подсвечен только активный). Распределение групп приходит из
-    // авторитетного состояния (rules.js → state:sync) — у обоих клиентов
-    // оно одинаковое ──
-    const GROUP_TEXT = { solids: 'СПЛОШНЫЕ', stripes: 'ПОЛОСАТЫЕ' };
-    const chipText = (idx) => {
+    // ── плашки игроков: группа каждого — на своей стороне и НЕ меняется
+    // при смене хода; подсвечена только активная. Распределение групп
+    // приходит из авторитетного состояния (rules.js → state:sync) ──
+    for (let idx = 0; idx < 2; idx++) {
+      const plate = idx === 0 ? this.els.hudEbP0 : this.els.hudEbP1;
+      if (!plate) continue;
       const grp = s.groups?.[idx] ?? null;
-      const name = g.playerName?.(idx) ?? `Игрок ${idx + 1}`;
-      return `${name} · ${grp ? GROUP_TEXT[grp] : '—'}`;
-    };
-    const p0 = this.els.hudEbP0, p1 = this.els.hudEbP1;
-    const t0 = chipText(0), t1 = chipText(1);
-    if (p0 && p0.textContent !== t0) p0.textContent = t0;
-    if (p1 && p1.textContent !== t1) p1.textContent = t1;
-    p0?.classList.toggle('active', s.currentPlayer === 0);
-    p1?.classList.toggle('active', s.currentPlayer === 1);
-
-    // ── статус стола ──
-    const myGroup = s.groups?.[s.currentPlayer] ?? null;
-    const open = s.phase === 'break' || s.phase === 'open';
-    const status = open
-      ? 'ОТКРЫТ СТОЛ'
-      : (myGroup === 'solids' ? 'СПЛОШНЫЕ' : 'ПОЛОСАТЫЕ');
-    this._setText(this.els.hudEbStatus, status);
-
-    // ── мини-шары остатка ──
-    const nums = open
-      ? [...s.remaining.solids, ...s.remaining.stripes]
-      : myGroup ? [...s.remaining[myGroup]] : [];
-    const key = `${s.phase}|${myGroup}|${nums.join(',')}`;
-    if (key !== this._ebBallsKey) {
-      this._ebBallsKey = key;
-      this.els.hudEbBalls.innerHTML = '';
-      for (const n of nums) {
-        const st = ballStyle8(n);
-        const dot = document.createElement('span');
-        dot.className = 'mini-ball ' + (st.type === 'stripe' ? 'stripe' : 'solid');
-        dot.dataset.num = String(n);
-        dot.title = String(n);
-        dot.style.background = st.type === 'stripe'
-          ? `linear-gradient(180deg, #f3f5fa 0 20%, ${st.base} 20% 80%, #f3f5fa 80% 100%)`
-          : st.base;
-        this.els.hudEbBalls.appendChild(dot);
-      }
+      const name = g.playerName?.(idx) ?? t('computer.playerNamed', { n: idx + 1 });
+      this._setText(idx === 0 ? this.els.plateName0 : this.els.plateName1, name);
+      // иконка аватара: монитор для бота, человек для живого игрока
+      const avatar = idx === 0 ? this.els.plateAvatar0 : this.els.plateAvatar1;
+      avatar?.classList.toggle('is-bot', (g.players?.[idx] ?? 'human') === 'bot');
+      plate.classList.toggle('active', s.currentPlayer === idx && !s.over);
+      this._renderPlateBalls(idx, grp, s);
     }
-
-    // ── восьмёрка: готова после расчистки группы текущего игрока ──
-    const onEight = g.isOnEight?.() ?? false;
-    const eightEl = this.els.hudEbEight;
-    eightEl.classList.toggle('ready', onEight);
-    eightEl.title = onEight ? 'Восьмёрка: можно забивать' : 'Восьмёрка: после расчистки группы';
 
     // ── сообщения: только пока актуальны; выводятся тостом поверх игры ──
     let msg = null;
     if (s.ballInHand != null && !s.pending && !s.over) {
-      const foul = this.FOUL_TEXT[g.lastFoul] ?? null;
+      const foul = this.foulText(g.lastFoul);
       msg = [foul, g.statusText()].filter(Boolean).join(' · ');
     }
     if (msg !== this._ebToastMsg) {
@@ -545,6 +799,56 @@ export const UI = {
     this.els.ebDecision?.classList.toggle('hidden', !mine);
   },
 
+  /**
+   * Бейдж номера комнаты (мультиплеер): виден только в живой партии
+   * (play/pause/match-over при net.status 'playing' и известном коде).
+   * HUD, стол и компоновку не затрагивает — отдельный fixed-элемент.
+   */
+  updateRoomBadge() {
+    const el = this.els.roomBadge;
+    if (!el) return;
+    const g = this.game;
+    const inMatch = !!g?.net?.roomId
+      && g.net?.status === 'playing'
+      && ['play', 'pause', 'match-over'].includes(g.state);
+    el.classList.toggle('hidden', !inMatch);
+    if (inMatch && this.els.roomBadgeCode) {
+      this.els.roomBadgeCode.textContent = String(g.net.roomId);
+    }
+  },
+
+  /** Клик по бейджу: скопировать полный код комнаты в буфер обмена. */
+  copyRoomCode() {
+    const code = this.game?.net?.roomId;
+    if (!code) return;
+    const done = () => this.showToast(t('multiplayer.roomCopied', { code }), 2200);
+    try {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(String(code)).then(done, () => this._copyRoomFallback(code, done));
+        return;
+      }
+    } catch { /* недоступен Clipboard API — фолбэк ниже */ }
+    this._copyRoomFallback(code, done);
+  },
+
+  /** Фолбэк копирования (старые WebView): скрытая textarea + execCommand. */
+  _copyRoomFallback(code, done) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = String(code);
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      done();
+    } catch {
+      // копирование недоступно — хотя бы показываем код тостом
+      this.showToast(t('multiplayer.roomBadge') + ` ${code}`, 2200);
+    }
+  },
+
   /** Экран онлайн-режима: статус, честное сообщение о недоступности. */
   updateOnlineScreen() {
     const g = this.game;
@@ -553,16 +857,14 @@ export const UI = {
     if (!el) return;
     const messages = {
       offline: g.connectionAvailable
-        ? 'Лобби: выберите комнату или создайте новую.'
-        : 'Онлайн-сервер ещё не реализован — подключение пока недоступно. '
-          + 'Архитектура готова: комнаты, ходы и синхронизация описаны в '
-          + 'js/net/protocol.js.',
-      connecting: 'Подключение…',
+        ? t('connection.statusLobby')
+        : t('connection.serverNotConfigured'),
+      connecting: t('connection.connecting'),
       lobby: g.net.roomId
-        ? `Комната ${g.net.roomId}. Ожидание соперника…`
-        : 'Лобби: выберите комнату или создайте новую.',
-      playing: 'Партия идёт.',
-      error: g.net.error?.message ?? 'Ошибка подключения.',
+        ? t('connection.statusWaiting', { code: g.net.roomId })
+        : t('connection.statusLobby'),
+      playing: t('connection.statusPlaying'),
+      error: g.net.error?.message ?? t('connection.statusError'),
     };
     this._setText(el, messages[st] ?? messages.offline);
     el.dataset.status = st;
@@ -580,6 +882,7 @@ export const UI = {
    * видим; вызывается по onLobbyChange и при открытии экрана.
    */
   renderLobby(lobby) {
+    this._lastLobby = lobby; // снимок для перерендера при смене языка
     const container = this.els.onRooms;
     if (!container) return;
     // экран скрыт — не тратим время на перерисовку
@@ -590,14 +893,19 @@ export const UI = {
       const empty = document.createElement('div');
       empty.className = 'lobby-empty';
       empty.textContent = lobby?.query
-        ? `Комната ${lobby.query} не найдена.`
-        : 'Пока нет открытых комнат — создайте первую.';
+        ? t('multiplayer.roomNotFound', { code: lobby.query })
+        : t('multiplayer.noRooms');
       container.appendChild(empty);
       this._setText(this.els.lobbyPage, `${lobby?.page ?? 1} / ${lobby?.totalPages ?? 1}`);
       this._setLobbyNav(lobby);
       return;
     }
-    const statusText = { waiting: 'ОЖИДАНИЕ', playing: 'ИГРА ИДЁТ', finished: 'ЗАВЕРШЕНА' };
+    // статусы комнат: коды с сервера стабильны, текст — локализуется на клиенте
+    const statusText = {
+      waiting: t('multiplayer.statusWaiting'),
+      playing: t('multiplayer.statusPlaying'),
+      finished: t('multiplayer.statusFinished'),
+    };
     // находимся ли игрок в комнате: своя строка подсвечена, у неё —
     // зелёная «ВЫЙТИ», у остальных кнопок входа нет; создание блокировано
     const myRoom = this.game?.net?.roomId ?? null;
@@ -627,11 +935,11 @@ export const UI = {
         // обозначение «ВЫ В КОМНАТЕ» внутри своей строки
         const you = document.createElement('span');
         you.className = 'lobby-you';
-        you.textContent = 'ВЫ В КОМНАТЕ';
+        you.textContent = t('multiplayer.youInRoom');
         row.appendChild(you);
         const exit = document.createElement('button');
         exit.className = 'btn small lobby-leave-btn';
-        exit.textContent = 'ВЫЙТИ';
+        exit.textContent = t('multiplayer.exit');
         exit.dataset.room = code;
         exit.addEventListener('click', () => {
           exit.disabled = true;
@@ -642,7 +950,7 @@ export const UI = {
         // вход только в ожидающую комнату и только когда мы не в своей
         const join = document.createElement('button');
         join.className = 'btn small';
-        join.textContent = 'ВОЙТИ';
+        join.textContent = t('multiplayer.join');
         join.dataset.room = code;
         join.addEventListener('click', () => {
           join.disabled = true;

@@ -1,18 +1,18 @@
+import './helpers/i18n.mjs'; // словари локализации для Node (до UI-проверок)
 /**
- * tests/online-hud-test.mjs — HUD групп в Online Multiplayer.
+ * tests/online-hud-test.mjs — HUD групп в Online Multiplayer (Premium HUD).
  *
  * Реальный сервер + два OnlineGame-клиента + UI (DOM-заглушки):
  *
- *   G1  открытый стол до назначения групп: статус «ОТКРЫТ СТОЛ»,
- *       оба чипа без группы, ряд мини-шаров — все 14 объектных;
- *   G2  назначение Solid/Stripes: группа игрока 1 (забил сплошной шар)
- *       отображается на его постоянной стороне;
+ *   G1  открытый стол до назначения групп: обе плашки — нейтральные точки;
+ *   G2  назначение Solid/Stripes: шары группы игрока 1 отображаются на его
+ *       постоянной стороне;
  *   G3  одинаковое распределение групп у ОБОИХ клиентов;
  *   G4  смена хода: стороны и группы НЕ меняются местами — меняется
  *       только подсветка активного игрока;
- *   G5  забитые шары исчезают из ряда остатка;
- *   G6  когда группа расчищена — восьмёрка «ready» у владельца группы
- *       и обычная у соперника.
+ *   G5  забитые шары приглушены в ряду плашки (место сохраняется);
+ *   G6  когда группа расчищена — восьмёрка появляется в ряду владельца
+ *       и подсвечена (ready), у соперника её нет.
  *
  * Запуск: node tests/online-hud-test.mjs
  */
@@ -21,20 +21,28 @@
 const noop = () => {};
 function makeElement(id = '') {
   const listeners = {};
+  const classSet = new Set(['hidden']);
   const el = {
-    id, dataset: {}, style: {}, children: [], textContent: '', title: '',
+    id, dataset: {}, style: {}, children: [], title: '',
     classList: {
-      _set: new Set(['hidden']),
-      add(c) { this._set.add(c); },
-      remove(c) { this._set.delete(c); },
-      contains(c) { return this._set.has(c); },
+      _set: classSet,
+      add(c) { classSet.add(c); },
+      remove(c) { classSet.delete(c); },
+      contains(c) { return classSet.has(c); },
       toggle(c, force) {
-        const has = this._set.has(c);
+        const has = classSet.has(c);
         const t = force === undefined ? !has : force;
-        if (t) this._set.add(c); else this._set.delete(c);
+        if (t) classSet.add(c); else classSet.delete(c);
         return t;
       },
     },
+    get className() { return [...classSet].join(' '); },
+    set className(v) {
+      classSet.clear();
+      for (const c of String(v).split(/\s+/)) if (c) classSet.add(c);
+    },
+    get textContent() { return this._text ?? ''; },
+    set textContent(v) { this._text = v; },
     addEventListener(t, f) { (listeners[t] ??= []).push(f); },
     removeEventListener: noop,
     querySelector: () => null,
@@ -95,21 +103,26 @@ check('оба клиента в партии',
 
 const status = el('hud-eb-status');
 const ballsRow = el('hud-eb-balls');
-const chip0 = el('hud-eb-p0');
-const chip1 = el('hud-eb-p1');
-const eight = el('hud-eb-eight');
+const plate0 = el('hud-eb-p0');
+const plate1 = el('hud-eb-p1');
+const row0 = el('plate-balls-0');
+const row1 = el('plate-balls-1');
+const name0 = el('plate-name-0');
+const name1 = el('plate-name-1');
 
 function hudOf(game) {
   UI.game = game;
   UI.updateHUD();
+  // восьмёрка «ready» — в ряду активного игрока с расчищенной группой
+  const eightReady = (row) => row.children.some?.((d) => d.className.includes('eight ready'));
   return {
-    status: status.textContent,
-    balls: ballsRow.children.map?.((d) => d.dataset.num) ?? [],
-    p0: chip0.textContent,
-    p1: chip1.textContent,
-    active0: chip0.classList.contains('active'),
-    active1: chip1.classList.contains('active'),
-    eightReady: eight.classList.contains('ready'),
+    balls0: row0.children.map?.((d) => d.dataset.num) ?? [],
+    balls1: row1.children.map?.((d) => d.dataset.num) ?? [],
+    potted1: row1.children.filter?.((d) => d.className.includes('potted')).length ?? 0,
+    active0: plate0.classList.contains('active'),
+    active1: plate1.classList.contains('active'),
+    eightReady0: eightReady(row0),
+    eightReady1: eightReady(row1),
   };
 }
 
@@ -164,16 +177,21 @@ const session = room.session;
 console.log('G1. Открытый стол до назначения групп');
 {
   const hudA = hudOf(ga);
-  check('G1: статус «ОТКРЫТ СТОЛ» на разбое', hudA.status === 'ОТКРЫТ СТОЛ', hudA.status);
-  check('G1: оба чипа без группы («—»)',
-    hudA.p0.includes('—') && hudA.p1.includes('—'), `${hudA.p0} | ${hudA.p1}`);
-  check('G1: ряд остатка — все 14 объектных шаров', hudA.balls.length === 14,
-    String(hudA.balls.length));
+  check('G1: до групп — по 7 нейтральных точек в обеих плашках',
+    hudA.balls0.length === 7 && hudA.balls1.length === 7
+    && hudA.balls0.every?.((n) => n === undefined),
+    JSON.stringify([hudA.balls0.length, hudA.balls1.length]));
   check('G1: активная сторона — бьющий (игрок 0)',
     hudA.active0 === true && hudA.active1 === false);
+  check('G1: имена сторон (Вы / Боря с точки зрения Олы)',
+    name0.textContent === 'Вы' && name1.textContent === 'Боря',
+    `${name0.textContent} | ${name1.textContent}`);
   const hudB = hudOf(gb);
-  check('G1: у Бори то же распределение (группы не назначены)',
-    hudB.p0.includes('—') && hudB.p1.includes('—') && hudB.status === 'ОТКРЫТ СТОЛ');
+  check('G1: у Бори то же нейтральное состояние',
+    hudB.balls0.length === 7 && hudB.balls1.length === 7);
+  check('G1: имена у Бори (Ола / Вы)',
+    name0.textContent === 'Ола' && name1.textContent === 'Вы',
+    `${name0.textContent} | ${name1.textContent}`);
 }
 
 // ---------- G2 + G3 + G5. Назначение групп: Боря забивает сплошной 5 ----------
@@ -199,21 +217,22 @@ console.log('G2/G3/G5. Назначение Solid/Stripes');
   const hudA = hudOf(ga);
   const hudB = hudOf(gb);
   // стороны привязаны к индексу игрока: p0 — полосатые, p1 — сплошные
-  check('G2: игрок 1 (забил сплошной) — СПЛОШНЫЕ на своей стороне',
-    hudA.p1.includes('СПЛОШНЫЕ') && hudA.p0.includes('ПОЛОСАТЫЕ'),
-    `${hudA.p0} | ${hudA.p1}`);
+  check('G2: игрок 1 (забил сплошной) — сплошные на своей стороне',
+    hudA.balls1.length === 7 && hudA.balls1.every?.((n) => Number(n) >= 1 && Number(n) <= 7)
+    && hudA.balls0.length === 7 && hudA.balls0.every?.((n) => Number(n) >= 9),
+    JSON.stringify([hudA.balls0, hudA.balls1]));
   check('G3: у Бори то же распределение групп',
-    hudB.p1.includes('СПЛОШНЫЕ') && hudB.p0.includes('ПОЛОСАТЫЕ'),
-    `${hudB.p0} | ${hudB.p1}`);
+    JSON.stringify(hudA.balls0) === JSON.stringify(hudB.balls0)
+    && JSON.stringify(hudA.balls1) === JSON.stringify(hudB.balls1));
   check('G3: группы из state:sync у обоих идентичны',
     JSON.stringify(ga.match.groups) === JSON.stringify(gb.match.groups));
 
-  // G5: забитый шар исчез из ряда остатка (текущий игрок — Боря, сплошные)
-  check('G5: забитый шар 5 исчез из ряда остатка',
-    !hudA.balls.includes('5') && hudA.balls.length === 6,
-    JSON.stringify(hudA.balls));
+  // G5: забитый шар 5 приглушён в ряду, место сохранено (7 точек)
+  check('G5: забитый шар 5 в ряду, но приглушён (potted)',
+    hudA.balls1.includes('5') && hudA.potted1 === 1,
+    JSON.stringify([hudA.balls1, hudA.potted1]));
   check('G5: у Бори тот же остаток',
-    !hudB.balls.includes('5') && hudB.balls.length === 6);
+    hudB.balls1.includes('5') && hudB.potted1 === 1);
 }
 
 // ---------- G4. Смена хода: стороны не меняются местами ----------
@@ -231,12 +250,13 @@ console.log('G4. Смена хода без перестановки сторо�
   await settle(() => ga.match.currentPlayer === 1 && ga.match.shotCount === 3);
   const after = hudOf(ga);
   check('G4: группы остались на своих сторонах',
-    after.p0 === before.p0 && after.p1 === before.p1,
-    `${before.p0}|${before.p1} → ${after.p0}|${after.p1}`);
+    JSON.stringify(after.balls0) === JSON.stringify(before.balls0)
+    && JSON.stringify(after.balls1) === JSON.stringify(before.balls1),
+    `${JSON.stringify(before.balls1)} → ${JSON.stringify(after.balls1)}`);
   check('G4: подсветка перешла к активному игроку (Боря)',
     after.active1 === true && after.active0 === false);
-  check('G4: ход отображён',
-    el('hud-balls').textContent.includes('Боря'), el('hud-balls').textContent);
+  check('G4: имена сторон не поменялись',
+    name0.textContent === 'Вы' && name1.textContent === 'Боря');
 }
 
 // ---------- G6. Восьмёрка после расчистки группы ----------
@@ -246,15 +266,18 @@ console.log('G6. Отображение восьмёрки');
   session.match.remaining.solids = [];
   server.manager._broadcast(room, session.syncPayload());
   await syncPause();
-  // ход у Бори (после G4) — восьмёрка «ready» у ОБОИХ клиентов:
+  // ход у Бори (после G4) — восьмёрка в его ряду «ready» у ОБОИХ клиентов:
   // индикатор отражает состояние активного игрока
   const hudA = hudOf(ga);
   const hudB = hudOf(gb);
   check('G6: у активного игрока с расчищенной группой восьмёрка «ready» (оба клиента)',
-    hudA.eightReady === true && hudB.eightReady === true,
-    `${hudA.eightReady}|${hudB.eightReady}`);
+    hudA.eightReady1 === true && hudB.eightReady1 === true,
+    `${hudA.eightReady1}|${hudB.eightReady1}`);
+  check('G6: у соперника (полосатые не расчищены) восьмёрки нет',
+    !row0.children.some?.((d) => d.className.includes('eight')));
   check('G6: группы при этом не переставлены',
-    hudB.p1.includes('СПЛОШНЫЕ') && hudA.p1.includes('СПЛОШНЫЕ'));
+    hudB.balls1.filter?.((n) => n !== undefined && n !== '8')
+      .every?.((n) => Number(n) >= 1 && Number(n) <= 7));
 
   // смена хода на Олу (её полосатые не расчищены) — «ready» снимается
   stage(session, {
@@ -265,8 +288,8 @@ console.log('G6. Отображение восьмёрки');
   const hudA2 = hudOf(ga);
   const hudB2 = hudOf(gb);
   check('G6: при ходе Олы (группа не расчищена) восьмёрка не «ready»',
-    hudA2.eightReady === false && hudB2.eightReady === false,
-    `${hudA2.eightReady}|${hudB2.eightReady}`);
+    hudA2.eightReady1 === false && hudB2.eightReady1 === false,
+    `${hudA2.eightReady1}|${hudB2.eightReady1}`);
 }
 
 ga.leave(); gb.leave();

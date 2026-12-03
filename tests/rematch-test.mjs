@@ -1,3 +1,4 @@
+import './helpers/i18n.mjs'; // словари локализации для Node (до UI-проверок)
 /**
  * tests/rematch-test.mjs — Rematch и счёт серии в Online Multiplayer:
  *
@@ -327,17 +328,19 @@ console.log('U1–U3. UI: счёт серии и реванш в интерфе�
   g.setState(STATE.ONLINE); // активировать UI-подписки состояний
   // U1: счёт 0:0 у обоих «со своей стороны»
   await until(() => g.state === 'play');
+  // U1: счёт серии в верхней панели больше не показывается (Premium HUD);
+  // проверяем его на экране завершения партии
   UI.updateSeriesScore(true);
-  check('U1: чипы счёта: мой счёт слева, соперника справа (0:0)',
-    el('series-me').textContent.includes('0') && el('series-op').textContent.includes('0'),
-    `${el('series-me').textContent} / ${el('series-op').textContent}`);
+  check('U1: в панели нет счёта серии (Premium HUD)',
+    el('series-me').textContent === '' && el('series-op').textContent === '');
 
   // завершаем партию победой СОПЕРНИКА (index 1)
   forceOver(uiCode, 1);
   await until(() => g.state === 'match-over');
-  check('U1: счёт у локального клиента 0:1',
-    el('series-me').textContent.includes('0') && el('series-op').textContent.includes('1'),
-    `${el('series-me').textContent} / ${el('series-op').textContent}`);
+  UI.showMatchOver(); // заполнить счёт серии на экране завершения
+  check('U1: счёт у локального клиента 0:1 (экран завершения)',
+    el('mo-series').textContent.includes('0 : 1'),
+    el('mo-series').textContent);
 
   // U2: экран завершения — крупный счёт, кнопки реванша, без «НОВАЯ ПАРТИЯ»
   UI.showMatchOver();

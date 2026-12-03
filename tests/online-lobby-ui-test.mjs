@@ -1,3 +1,4 @@
+import './helpers/i18n.mjs'; // словари локализации для Node (до UI-проверок)
 /**
  * tests/online-lobby-ui-test.mjs — UI Online Multiplayer подключён к
  * серверному публичному лобби:

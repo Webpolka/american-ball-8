@@ -23,16 +23,22 @@ import { PracticeGame } from './practice.js';
 import { RulesPracticeGame } from './practice-rules.js';
 import { VsComputerGame } from './vs/computer.js';
 import { OnlineGame } from './net/online.js';
+import * as I18n from './i18n.js';
 
 const canvas = document.getElementById('game-canvas');
 if (!canvas) {
   // без канваса игра невозможна — честное сообщение вместо белого экрана
   document.addEventListener('DOMContentLoaded', () => {
     document.body.innerHTML = '<p style="color:#fff;font:16px sans-serif;padding:2em">'
-      + 'Ошибка: не найден #game-canvas — index.html повреждён.</p>';
+      + 'Error: #game-canvas not found — index.html is broken.</p>';
   });
   throw new Error('game-canvas не найден');
 }
+
+// Локализация до первого рендера: определение языка (localStorage → браузер)
+// и загрузка словаря. Файлы locales/*.json входят в сборку APK.
+await I18n.init();
+I18n.applyDOM(document);
 
 Storage.init();
 Renderer.init(canvas);
@@ -192,7 +198,7 @@ function resize() {
   if (hud && hudPanel && !hud.classList.contains('hidden')) {
     const panelBottom = Math.ceil(hudPanel.getBoundingClientRect().bottom);
     topInset = isTouchDevice
-      ? Math.max(0, panelBottom - 14)               // вплотную, лёгкий нахлёст
+      ? Math.max(0, panelBottom - 8)                // вплотную к панели
       : panelBottom + 6;                            // Desktop: с зазором
   }
   const hint = document.getElementById('controls-hint');
@@ -200,7 +206,14 @@ function resize() {
     const r = hint.getBoundingClientRect();
     if (r.height > 0) bottomInset = Math.ceil(ch - r.top) + 6; // + зазор
   }
-  Renderer.resize(cw, ch, topInset, bottomInset);
+  if (isTouchDevice) {
+    // мобильный landscape: нижний край сцены подрезается сильнее верхнего
+    // (−20px против −8px под панелью HUD) — нижний видимый зазор ≈20px,
+    // стол крупнее по высоте. Последние 20px сцены — пустой резерв фона
+    // (нижние лузы кончаются на ~602 из 650), стол их не занимает.
+    bottomInset = -20;
+  }
+  Renderer.resize(cw, ch, topInset, bottomInset, isTouchDevice ? 'end' : 'center');
   Input.view = Renderer.view; // точный пересчёт координат мыши/касаний
   Renderer.invalidate(); // фон зависит от размера окна
 }

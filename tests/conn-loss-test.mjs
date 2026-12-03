@@ -1,3 +1,4 @@
+import './helpers/i18n.mjs'; // словари локализации для Node (до UI-проверок)
 /**
  * tests/conn-loss-test.mjs — устойчивость Online Multiplayer к потере
  * соединения (по итогам read-only аудита):

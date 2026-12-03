@@ -13,8 +13,9 @@
  * Физика и управление — те же модули, что и в матчевых режимах.
  */
 
-import { EightBallGame } from './eightball/game.js';
+import { EightBallGame, TURN_TIME_MS } from './eightball/game.js';
 import { respawnCue } from './physics.js';
+import { t } from './i18n.js';
 
 export class PracticeGame extends EightBallGame {
   constructor() {
@@ -27,6 +28,8 @@ export class PracticeGame extends EightBallGame {
   startMatch(seed = (Date.now() & 0xffffffff)) {
     super.startMatch(seed);
     this.match = null; // строгие правила не применяются
+    // соревновательный таймер хода в тренировке не используется
+    this.turnTime = { remainingMs: TURN_TIME_MS, armed: false };
   }
 
   /** Удар возможен всегда, когда всё стоит (нет матчевых ограничений). */
@@ -34,7 +37,12 @@ export class PracticeGame extends EightBallGame {
     return this.state === 'play' && this.world != null && !this.shotInProgress;
   }
 
-  /** Завершение удара: без правил, только возврат битка при скрэтче. */
+  /**
+   * Завершение удара: без правил, только возврат битка при скрэтче.
+   * Когда забиты ВСЕ 15 прицельных шаров — тренировка завершается
+   * автоматически (state 'match-over' блокирует дальнейшие удары до
+   * новой расстановки; экран завершения предлагает «Новая партия»/меню).
+   */
   finishShot() {
     this.shotInProgress = false;
     this.world.trace = null;
@@ -42,13 +50,17 @@ export class PracticeGame extends EightBallGame {
     if (!this.world.balls[0].active) {
       respawnCue(this.world); // центр дома; свободные точки ищет физика
     }
+    if (this.ballsRemaining() === 0) {
+      this.matchResult = { winner: 0, reason: 'practice-complete' };
+      this.setState('match-over');
+    }
   }
 
   /** Статус для HUD. */
   statusText() {
     if (!this.world) return '';
     const left = this.world.balls.filter((b) => !b.isCue && b.active).length;
-    return left === 0 ? 'Стол чист! Нажмите «Новая расстановка»' : 'Свободная игра';
+    return left === 0 ? t('practice.statusClean') : t('practice.statusFree');
   }
 
   /** Осталось шаров на столе (для HUD). */

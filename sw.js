@@ -14,15 +14,27 @@
  * Обновление: bump VERSION вручную при изменении прекешируемого списка;
  * новые версии кэша чистят старые в activate. Клиент подхватывает новый SW
  * сам (обновляется в фоне, применяется после перезагрузки страницы).
+ *
+ * v2: install page для Android-телефонов (Android App Delivery):
+ *   - install.html прекешируется;
+ *   - офлайн-фолбэк навигации для Android phone UA — install.html (гейт
+ *     в index.html работает всегда, но и офлайн телефон не должен получать
+ *     старую браузерную игру);
+ *   - /download/* (APK, latest.json) полностью мимо SW — без кэширования;
+ *   - bump VERSION с v1 на v2: у пользователей со старым SW старые кэши
+ *     (включая прежний index.html и ассеты) удаляются в activate, а новый
+ *     SW активируется сразу (skipWaiting + clients.claim) — после обновления
+ *     сайта телефон не продолжает получать игру из старого кэша.
  */
 
-const VERSION = 'v1';
+const VERSION = 'v3';
 const PRECACHE = `abh-${VERSION}-precache`;
 const RUNTIME = `abh-${VERSION}-runtime`;
 
 const CORE_ASSETS = [
   './',
   './index.html',
+  './install.html',
   './manifest.webmanifest',
   './css/style.css',
   './js/config.js',
@@ -46,6 +58,10 @@ const CORE_ASSETS = [
   './js/net/online.js',
   './js/net/protocol.js',
   './js/vs/computer.js',
+  './js/i18n.js',
+  './js/install-page.js',
+  './locales/ru.json',
+  './locales/en.json',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/icon-192-maskable.png',
@@ -102,6 +118,12 @@ async function staleWhileRevalidate(request) {
   return cached || (await network) || Response.error();
 }
 
+/** Офлайн-фолбэк для навигации: Android phone — install page, остальные — игра. */
+function navigationFallbackUrl(request) {
+  const ua = request.headers.get('user-agent') || '';
+  return (/Android/i.test(ua) && /Mobile/i.test(ua)) ? './install.html' : './index.html';
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -109,8 +131,14 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // WS и чужие ресурсы не трогаем
 
+  // Публикуемые APK и latest.json — всегда из сети, без кэша и без SW.
+  // (Механизм доставки: billiard-deploy.sh apk -> WEB_DIR/download/.)
+  if (url.pathname.startsWith('/download/')) return;
+
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, './index.html'));
+    // network-first: свежий index/install при онлайн; офлайн — фолбэк по UA.
+    const fallback = navigationFallbackUrl(request);
+    event.respondWith(networkFirst(request, fallback));
     return;
   }
   if (url.pathname.endsWith('/js/config.js')) {

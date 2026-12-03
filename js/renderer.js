@@ -12,7 +12,11 @@
 
 import { Storage } from './storage.js';
 import { computeAimPath } from './aim.js';
-import { EIGHTBALL_TABLE, POCKET_NAMES } from './eightball/table.js';
+import { EIGHTBALL_TABLE } from './eightball/table.js';
+import { t } from './i18n.js';
+
+/** Локализованное название лузы по индексу (0–5, порядок EIGHTBALL_TABLE). */
+const pocketName = (i) => t(`rules.pocket${i}`);
 
 const DW = 1280; // дизайн-ширина
 const DH = 720;  // дизайн-высота
@@ -89,13 +93,18 @@ export const Renderer = {
    *  (сверху) и подсказок управления (снизу): стол целиком помещается
    *  между ними, по остатку высоты выбирается масштаб, остаток ширины
    *  делится поровну сверху и снизу. */
-  resize(cw, ch, topInset = 0, bottomInset = 0) {
+  resize(cw, ch, topInset = 0, bottomInset = 0, vAlign = 'center') {
     const availH = Math.max(120, ch - topInset - bottomInset);
     const scale = Math.min(cw / GAME_VIEW.w, availH / GAME_VIEW.h);
+    // vAlign 'end': сцена прижимается к нижней границе доступной полосы
+    // (мобильный landscape — стол практически до нижнего края экрана);
+    // 'center' — прежнее поведение (десктоп)
+    const extra = Math.max(0, availH - GAME_VIEW.h * scale);
+    const padTop = vAlign === 'end' ? extra : extra / 2;
     this.view = {
       cw, ch, scale,
       offX: (cw - GAME_VIEW.w * scale) / 2 - GAME_VIEW.x * scale,
-      offY: topInset + (availH - GAME_VIEW.h * scale) / 2 - GAME_VIEW.y * scale,
+      offY: topInset + padTop - GAME_VIEW.y * scale,
     };
   },
 
@@ -157,23 +166,31 @@ export const Renderer = {
     nebula(1200 * km, 160 * km, 330 * km, 'rgba(60, 44, 130, 0.13)');
     nebula(W / 2, 700 * km, 420 * km, 'rgba(10, 70, 100, 0.10)');
 
-    // Звёзды (детерминированные) — по всему экрану
-    const rnd = mulberry32(20250101);
-    for (let i = 0; i < 170; i++) {
-      const sx = rnd() * W, sy = rnd() * H;
-      const size = 0.5 + rnd() * 1.4;
-      const a = 0.15 + rnd() * 0.7;
-      x.fillStyle = `rgba(215, 228, 255, ${a.toFixed(2)})`;
-      x.beginPath();
-      x.arc(sx, sy, size, 0, Math.PI * 2);
-      x.fill();
-      if (rnd() > 0.94) { // редкий блик-крест
-        x.strokeStyle = `rgba(215, 228, 255, ${(a * 0.5).toFixed(2)})`;
-        x.lineWidth = 1;
+    // Звёзды (детерминированные) — по всему экрану.
+    // Приглушённая статичная подложка: далёкий фон, по которому движется
+    // живой слой (_renderStarfield). Раньше эти звёзды были ярче живых
+    // (0.15–0.85) и визуально маскировали анимацию — глаз видел только
+    // неподвижное поле. Держим их заметно слабее живых звёзд.
+    // ВРЕМЕННЫЙ диагностический режим: статичная подложка отключается,
+    // чтобы видеть только живой слой.
+    if (!this._starsDebugOn()) {
+      const rnd = mulberry32(20250101);
+      for (let i = 0; i < 170; i++) {
+        const sx = rnd() * W, sy = rnd() * H;
+        const size = 0.5 + rnd() * 1.4;
+        const a = 0.07 + rnd() * 0.28;
+        x.fillStyle = `rgba(215, 228, 255, ${a.toFixed(2)})`;
         x.beginPath();
-        x.moveTo(sx - 5, sy); x.lineTo(sx + 5, sy);
-        x.moveTo(sx, sy - 5); x.lineTo(sx, sy + 5);
-        x.stroke();
+        x.arc(sx, sy, size, 0, Math.PI * 2);
+        x.fill();
+        if (rnd() > 0.94) { // редкий блик-крест
+          x.strokeStyle = `rgba(215, 228, 255, ${(a * 0.5).toFixed(2)})`;
+          x.lineWidth = 1;
+          x.beginPath();
+          x.moveTo(sx - 5, sy); x.lineTo(sx + 5, sy);
+          x.moveTo(sx, sy - 5); x.lineTo(sx, sy + 5);
+          x.stroke();
+        }
       }
     }
 
@@ -590,6 +607,170 @@ export const Renderer = {
     return `rgb(${f(r)}, ${f(g)}, ${f(b)})`;
   },
 
+  // ---------- Живое звёздное небо (лёгкая анимация фона) ----------
+  // Слой живёт внутри игрового rAF-цикла (render вызывается из tick) —
+  // отдельных циклов нет; скрытая вкладка не получает rAF, dt зажат,
+  // поэтому анимация сама останавливается. prefers-reduced-motion —
+  // только статичное небо из bgCache.
+
+  _starfield: null,      // { stars: [...] } — нормализованные координаты (0..1)
+  _animT: 0,             // накопленное время анимации (сек, с clamp dt)
+  _shoot: null,          // активная падающая звезда
+  _nextShootAt: 6,       // момент следующей (сек, по _animT)
+  _rmQuery: undefined,   // matchMedia('(prefers-reduced-motion: reduce)')
+  _starsDebug: undefined, // ВРЕМЕННЫЙ диагностический режим (кэш флага)
+
+  /**
+   * ВРЕМЕННЫЙ диагностический режим звёздного неба (не для продакшена):
+   * статичная подложка отключается, остаётся 24 живые звезды со скоростью ×3.5.
+   * Включить: открыть игру с ?stars=debug (или в консоли
+   * localStorage.setItem('stars-debug','1') и перезагрузить страницу).
+   * Выключить: ?stars=off (или localStorage.removeItem('stars-debug')).
+   * Проверку делаем один раз и кэшируем — на кадр не влияет.
+   */
+  _starsDebugOn() {
+    if (this._starsDebug === undefined) {
+      try {
+        const q = new URLSearchParams(location.search).get('stars');
+        if (q === 'debug') localStorage.setItem('stars-debug', '1');
+        else if (q === 'off') localStorage.removeItem('stars-debug');
+        this._starsDebug = localStorage.getItem('stars-debug') === '1';
+        if (this._starsDebug) console.info('[stars] диагностический режим: статичные звёзды скрыты, 24 звезды, скорость ×3.5');
+      } catch { this._starsDebug = false; }
+    }
+    return this._starsDebug;
+  },
+
+  /** prefers-reduced-motion: при включённой настройке анимация не рисуется. */
+  _reducedMotionOn() {
+    if (this._rmQuery === undefined) {
+      try {
+        this._rmQuery = (typeof window.matchMedia === 'function')
+          ? window.matchMedia('(prefers-reduced-motion: reduce)')
+          : null;
+      } catch { this._rmQuery = null; }
+    }
+    return !!(this._rmQuery && this._rmQuery.matches);
+  },
+
+  /**
+   * Детерминированное поле «живых» звёзд: 3 слоя глубины с общим направлением
+   * дрейфа (космос, через который медленно движемся) и небольшой вариацией
+   * скорости/угла у каждой звезды — упорядоченно, без хаотичного разлёта.
+   */
+  _buildStarfield() {
+    const rnd = mulberry32(82051231);
+    const BASE_ANGLE = 2.55; // общее направление дрейфа (рад): влево-вниз, едва заметно
+    const LAYERS = [         // дальний → ближний: медленнее → быстрее
+      { share: 0.40, v: [1.5, 3.5], spread: 0.16, r: [0.5, 1.0], a: [0.22, 0.50] },
+      { share: 0.35, v: [4, 7], spread: 0.22, r: [0.7, 1.4], a: [0.28, 0.60] },
+      { share: 0.25, v: [8, 13], spread: 0.28, r: [1.0, 1.8], a: [0.35, 0.72] },
+    ];
+    const range = (r) => r[0] + rnd() * (r[1] - r[0]);
+    const stars = [];
+    // ВРЕМЕННЫЙ диагностический режим: 24 звезды и скорость ×3.5,
+    // чтобы движение было очевидно невооружённым глазом за 2–3 с.
+    const dbg = this._starsDebugOn();
+    const spd = dbg ? 3.5 : 1;
+    const n = dbg ? 24 : 96;
+    for (let i = 0; i < n; i++) {
+      const pick = rnd();
+      const L = pick < LAYERS[0].share ? LAYERS[0] : pick < 0.75 ? LAYERS[1] : LAYERS[2];
+      const angle = BASE_ANGLE + (rnd() - 0.5) * 2 * L.spread;
+      const v = range(L.v);
+      const fade = rnd() < 0.22; // некоторые плавно появляются и исчезают
+      stars.push({
+        nx: rnd(), ny: rnd(),
+        vx: Math.cos(angle) * v * spd,    // свой вектор в пределах слоя
+        vy: Math.sin(angle) * v * spd,
+        r: range(L.r),
+        base: range(L.a),
+        speed: 0.25 + rnd() * 0.65,       // медленное мерцание (рад/с)
+        phase: rnd() * Math.PI * 2,
+        fade,
+        fadePeriod: 9 + rnd() * 9,        // 9–18 с на цикл появления/ухода
+        fadePhase: rnd() * Math.PI * 2,
+        blue: rnd() < 0.35,               // часть звёзд голубоватые
+      });
+    }
+    return { stars };
+  },
+
+  _renderStarfield(ctx, w, h, dt) {
+    if (this._reducedMotionOn()) return; // статичное небо — анимации нет
+    if (!this._starfield) this._starfield = this._buildStarfield();
+    this._animT += dt;
+    const t = this._animT;
+    ctx.save();
+    for (const st of this._starfield.stars) {
+      const tw = 0.62 + 0.38 * Math.sin(t * st.speed + st.phase);
+      let a = st.base * tw;
+      if (st.fade) {
+        a *= 0.5 + 0.5 * Math.sin(t * (Math.PI * 2 / st.fadePeriod) + st.fadePhase);
+      }
+      if (a < 0.02) continue;
+      // пространственный дрейф: каждая звезда плывёт по своему вектору
+      // (скорость зависит от слоя глубины), позиции заворачиваются по краям
+      const px = (((st.nx * w + st.vx * t) % w) + w) % w;
+      const py = (((st.ny * h + st.vy * t) % h) + h) % h;
+      ctx.fillStyle = st.blue ? `rgba(196, 218, 255, ${a.toFixed(3)})`
+        : `rgba(220, 232, 255, ${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(px, py, st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    this._renderShootingStar(ctx, w, h, dt, t);
+    ctx.restore();
+  },
+
+  /**
+   * Падающие звёзды: аккуратная светящаяся точка с мягким коротким хвостом,
+   * по диагонали; интервалы случайные, в среднем каждые ~5 с (без потока).
+   */
+  _renderShootingStar(ctx, w, h, dt, t) {
+    if (!this._shoot) {
+      if (t < this._nextShootAt) return;
+      const fromLeft = Math.random() < 0.5;
+      const speed = w * (0.13 + Math.random() * 0.10); // скорость варьируется
+      const angle = 0.16 + Math.random() * 0.14;       // наклон диагонали варьируется
+      this._shoot = {
+        x: fromLeft ? -24 : w + 24,
+        y: Math.random() * h * 0.55,
+        vx: (fromLeft ? 1 : -1) * speed * Math.cos(angle),
+        vy: speed * Math.sin(angle),
+        life: 0,
+        dur: 0.8 + Math.random() * 0.5,
+      };
+    }
+    const s = this._shoot;
+    s.life += dt;
+    if (s.life >= s.dur) {
+      this._shoot = null;
+      this._nextShootAt = t + 3.5 + Math.random() * 4.5; // в среднем ~5–6 с
+      return;
+    }
+    const px = s.x + s.vx * s.life;
+    const py = s.y + s.vy * s.life;
+    const fade = Math.sin(Math.PI * (s.life / s.dur)); // мягкое появление и уход
+    const dirX = Math.sign(s.vx);
+    const tail = w * 0.09;                              // короткий слабый след
+    const tx = px - dirX * tail;
+    const ty = py - (s.vy / Math.abs(s.vx)) * tail;
+    const g = ctx.createLinearGradient(px, py, tx, ty);
+    g.addColorStop(0, `rgba(220, 232, 255, ${(0.35 * fade).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(220, 232, 255, 0)');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(228, 238, 255, ${(0.5 * fade).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  },
+
   // ---------- КАДР ----------
   ensureCaches(level) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -611,6 +792,9 @@ export const Renderer = {
     const now = performance.now();
     const dt = this._lastNow ? Math.min((now - this._lastNow) / 1000, 0.05) : 0.016;
     this._lastNow = now;
+    // секунды с загрузки страницы: пульсации Call Shot и кольца битка
+    // (та же шкала, что у _callHintUntil)
+    const t = now / 1000;
     const menuLike = !(game.world && (game.state === 'play' || game.state === 'pause'));
 
     this.ensureCaches(menuLike ? MENU_TABLE : game.level);
@@ -621,19 +805,10 @@ export const Renderer = {
     ctx.setTransform(s, 0, 0, s, 0, 0);
     ctx.drawImage(this.bgCache, 0, 0, v.cw, v.ch);
 
-    // Мерцающие звёзды поверх кэша по всему экрану (дёшево, живость фона)
-    const t = performance.now() / 1000;
-    ctx.save();
-    for (let i = 0; i < 10; i++) {
-      const sx = ((0.05 + (i * 0.093) % 0.9) * v.cw);
-      const sy = ((0.06 + ((i * 271) % 620) / 720 * 0.86) * v.ch);
-      const a = 0.25 + 0.25 * Math.sin(t * (0.8 + i * 0.13) + i);
-      ctx.fillStyle = `rgba(220, 232, 255, ${a.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 1.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+    // Живое звёздное небо поверх кэша: мерцание, редкие появления/исчезания,
+    // дрейф и редкая падающая звезда (см. _renderStarfield). Лёгкая статичная
+    // небо-подложка остаётся в bgCache — живой слой лишь добавляет жизнь.
+    this._renderStarfield(ctx, v.cw, v.ch, dt);
 
     // Игровая сцена 1280×720: по центру canvas с сохранением пропорций
     ctx.setTransform(s * v.scale, 0, 0, s * v.scale, s * v.offX, s * v.offY);
@@ -667,14 +842,36 @@ export const Renderer = {
       this.renderAiming(ctx, game, cue, input);
     }
 
-    this.renderBallShadows(ctx, world);
+    // Прицеливание соперника (онлайн): монохромный луч и кольцо силы.
+    // Показываем только на чужом ходу, пока шары стоят и данные свежи
+    // (game.peerAim гасится по TTL, удару, смене хода и уходу соперника).
+    const peerAim = game.peerAim;
+    if (peerAim && game.state === 'play' && !game.shotInProgress
+        && !(game.canAct?.() ?? true) && !game.placing) {
+      this.renderPeerAim(ctx, game, cue, peerAim);
+    }
+
+    // Рука соперника при выставлении битка (онлайн): та же SVG-рука, что у
+    // локального курсора, но серая полупрозрачная. Биток рисуется на её
+    // позиции штатным способом (renderBalls/renderBallShadows получили game
+    // и смещают биток на peerCue). Показываем только на чужом ходу, пока
+    // шары стоят (game.peerCue гасится по CUE_PLACED, смене хода, TTL…).
+    const peerCue = game.peerCue;
+    if (peerCue && game.state === 'play' && !game.shotInProgress
+        && !(game.canAct?.() ?? true) && !game.placing) {
+      this.renderPeerCueHand(ctx, peerCue);
+    }
+
+    this.renderBallShadows(ctx, world, game);
     // скин шаров: все режимы v2 — American 8-Ball (классические цвета)
-    this.renderBalls(ctx, world, 'eb');
+    this.renderBalls(ctx, world, 'eb', game);
     // Call Shot: выбор шара/лузы на столе, подсветка объявления, hover
     this.renderCallShot(ctx, game, world, t, input);
     this.drawParticles(ctx, dt);
 
-    if (Storage.settings?.quality !== 'low') {
+    // пульс битка не рисуем, пока биток «в руке соперника» (рисуется на
+    // позиции peerCue) — иначе кольцо останется на старом месте
+    if (Storage.settings?.quality !== 'low' && !game.peerCue) {
       this.renderCuePulse(ctx, cue, t);
     }
   },
@@ -807,30 +1004,160 @@ export const Renderer = {
     ctx.restore();
   },
 
-  renderBallShadows(ctx, world) {
+  /**
+   * Прицеливание соперника в онлайн-матче: та же геометрия, что у
+   * локального луча (computeAimPath), но строго монохромная — бело-серые
+   * линии без цветных свечений, чтобы чужой прицел не путался со своим.
+   * Сила — белое кольцо вокруг битка (та же форма, что цветное локальное).
+   */
+  renderPeerAim(ctx, game, cue, peerAim) {
+    const dx = Math.cos(peerAim.rAngle);
+    const dy = Math.sin(peerAim.rAngle);
+    const path = computeAimPath(cue, { x: dx, y: dy }, game.world);
+    const help = Storage.settings?.aimHelp === 'full';
+    // плавное ПОЯВЛЕНИЕ за 0.2 с — только от монотонного shown (не сбрасывается
+    // входящими пакетами, поэтому луч не мерцает); далее сильная полупрозрачность
+    // (0.22), пока соперник целится (гашение — мгновенное, из net-слоя)
+    const fade = Math.min(1, (peerAim.shown ?? 0) / 0.2) * 0.22;
+    if (fade <= 0) return;
+
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([12, 9]);
+    const grad = ctx.createLinearGradient(cue.x, cue.y, path.end.x, path.end.y);
+    grad.addColorStop(0, 'rgba(235, 240, 248, 0.8)');
+    grad.addColorStop(1, 'rgba(235, 240, 248, 0.3)');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 5;
+    ctx.globalAlpha = 0.22 * fade;
+    ctx.beginPath(); ctx.moveTo(cue.x + dx * cue.r, cue.y + dy * cue.r); ctx.lineTo(path.end.x, path.end.y); ctx.stroke();
+    ctx.globalAlpha = fade;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cue.x + dx * cue.r, cue.y + dy * cue.r); ctx.lineTo(path.end.x, path.end.y); ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (help && path.reflect) {
+      const rg = ctx.createLinearGradient(path.ghost.x, path.ghost.y, path.reflect.end.x, path.reflect.end.y);
+      rg.addColorStop(0, 'rgba(235, 240, 248, 0.85)');
+      rg.addColorStop(1, 'rgba(235, 240, 248, 0.4)');
+      ctx.strokeStyle = rg;
+      ctx.setLineDash([9, 8]);
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = 0.2 * fade;
+      ctx.beginPath(); ctx.moveTo(path.ghost.x, path.ghost.y); ctx.lineTo(path.reflect.end.x, path.reflect.end.y); ctx.stroke();
+      ctx.globalAlpha = fade;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(path.ghost.x, path.ghost.y); ctx.lineTo(path.reflect.end.x, path.reflect.end.y); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (path.ghost) {
+      ctx.beginPath();
+      ctx.arc(path.ghost.x, path.ghost.y, cue.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(235, 240, 248, 0.08)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(235, 240, 248, 0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    if (help && path.objectRay) {
+      const o = path.objectRay;
+      ctx.strokeStyle = 'rgba(235, 240, 248, 0.85)';
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = 0.22 * fade;
+      ctx.beginPath(); ctx.moveTo(o.from.x, o.from.y); ctx.lineTo(o.end.x, o.end.y); ctx.stroke();
+      ctx.globalAlpha = fade;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(o.from.x, o.from.y); ctx.lineTo(o.end.x, o.end.y); ctx.stroke();
+      ctx.fillStyle = 'rgba(245, 248, 252, 0.9)';
+      ctx.beginPath();
+      ctx.arc(o.end.x, o.end.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = 'rgba(235, 240, 248, 0.7)';
+    ctx.beginPath();
+    ctx.arc(path.end.x, path.end.y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Кольцо силы соперника: монохромный эквивалент цветного локального
+    if (peerAim.rPower > 0.01) {
+      ctx.strokeStyle = 'rgba(245, 248, 252, 0.9)';
+      ctx.lineWidth = 3.5;
+      ctx.shadowColor = 'rgba(245, 248, 252, 0.7)';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(cue.x, cue.y, cue.r + 6, -Math.PI / 2, -Math.PI / 2 + peerAim.rPower * Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+  },
+
+  renderBallShadows(ctx, world, game = null) {
+    // при выставлении битка соперником его биток рисуется под рукой (peerCue)
+    const pc = game?.peerCue ?? null;
     ctx.save();
     for (const b of world.balls) {
       if (!b.active || b.sinking) continue;
-      const g = ctx.createRadialGradient(b.x + 3, b.y + 5, 1, b.x + 3, b.y + 5, b.r * 1.3);
+      const px = (pc && b.isCue) ? pc.rx : b.x;
+      const py = (pc && b.isCue) ? pc.ry : b.y;
+      const g = ctx.createRadialGradient(px + 3, py + 5, 1, px + 3, py + 5, b.r * 1.3);
       g.addColorStop(0, 'rgba(0, 0, 8, 0.45)');
       g.addColorStop(1, 'rgba(0, 0, 8, 0)');
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.ellipse(b.x + 3, b.y + 5, b.r * 1.15, b.r * 0.85, 0, 0, Math.PI * 2);
+      ctx.ellipse(px + 3, py + 5, b.r * 1.15, b.r * 0.85, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   },
 
-  renderBalls(ctx, world, skin = 'eb') {
+  renderBalls(ctx, world, skin = 'eb', game = null) {
+    // при выставлении битка соперником его биток рисуется под рукой (peerCue)
+    const pc = game?.peerCue ?? null;
     for (const b of world.balls) {
       if (!b.active) continue;
+      const px = (pc && b.isCue) ? pc.rx : b.x;
+      const py = (pc && b.isCue) ? pc.ry : b.y;
       const sp = this.getBallSprite(b.num, b.isCue, skin);
       const scale = b.sinking ? Math.max(0, 1 - b.sinking.t) : 1;
       if (scale <= 0) continue;
       const size = sp.size * scale;
-      ctx.drawImage(sp.img, b.x - size / 2, b.y - size / 2, size, size);
+      ctx.drawImage(sp.img, px - size / 2, py - size / 2, size, size);
     }
+  },
+
+  // ---------- Рука соперника при выставлении битка (cue:move) ----------
+
+  _peerHandImg: null,
+
+  /** Тот же SVG, что у локального CSS-курсора (hand-open.svg). */
+  _peerHand() {
+    if (this._peerHandImg === null && typeof Image !== 'undefined') {
+      const img = new Image();
+      img.src = 'assets/cursors/hand-open.svg';
+      this._peerHandImg = img;
+    }
+    return this._peerHandImg;
+  },
+
+  /**
+   * Серая полупрозрачная рука под курсором соперника: тот же размер (48px)
+   * и тот же hotspot (24 29), что у локального курсора, — рука «держит»
+   * биток точно так же. Мировое состояние не трогаем: реальный биток
+   * встанет на место по cue:placed.
+   */
+  renderPeerCueHand(ctx, pc) {
+    const img = this._peerHand();
+    if (!img || !img.complete || !img.naturalWidth) return; // SVG ещё грузится
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.filter = 'grayscale(1)'; // серая — сразу отличается от своей руки
+    ctx.drawImage(img, pc.rx - 24, pc.ry - 29, 48, 48);
+    ctx.restore();
   },
 
   // ---------- Частицы (события физики) ----------
@@ -944,7 +1271,7 @@ export const Renderer = {
         ctx.fillStyle = 'rgba(255, 214, 140, 0.95)';
         ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
         ctx.shadowBlur = 6;
-        ctx.fillText(`Шар ${call.ball} → ${POCKET_NAMES[call.pocketIndex]}`, cx, cy);
+        ctx.fillText(t('hud.callShot', { n: call.ball, pocket: pocketName(call.pocketIndex) }), cx, cy);
         ctx.shadowBlur = 0;
         ctx.globalAlpha = 1;
       }
@@ -962,7 +1289,7 @@ export const Renderer = {
       ctx.fillStyle = 'rgba(140, 230, 255, 0.85)';
       ctx.shadowColor = 'rgba(0, 0, 0, 0.6)';
       ctx.shadowBlur = 6;
-      ctx.fillText(`Шар ${pick.ball} — выберите лузу`, cx, cy);
+      ctx.fillText(t('hud.choosePocket', { n: pick.ball }), cx, cy);
       ctx.shadowBlur = 0;
     }
 

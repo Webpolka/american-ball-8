@@ -14,6 +14,7 @@
 import { EightBallGame } from '../eightball/game.js';
 import { chooseShot, chooseCuePlacement, choosePendingAction } from '../bot/bot.js';
 import { canPlaceCue, placeCue } from '../eightball/rules.js';
+import { t } from '../i18n.js';
 
 export class VsComputerGame extends EightBallGame {
   /**
@@ -99,12 +100,15 @@ export class VsComputerGame extends EightBallGame {
 
   /** Имя игрока для HUD. */
   playerName(idx) {
-    return idx === 0 ? 'Игрок' : 'Компьютер';
+    return idx === 0 ? t('practice.playerName') : t('computer.playerName');
   }
 
   /** Название сложности (для HUD/экранов). */
   difficultyLabel() {
-    return { easy: 'ЛЕГКИЙ', medium: 'СРЕДНИЙ', hard: 'СЛОЖНЫЙ' }[this.difficulty]
-      ?? 'СРЕДНИЙ';
+    return {
+      easy: t('computer.diffEasy'),
+      medium: t('computer.diffMedium'),
+      hard: t('computer.diffHard'),
+    }[this.difficulty] ?? t('computer.diffMedium');
   }
 }
