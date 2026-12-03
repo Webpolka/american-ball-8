@@ -316,6 +316,16 @@ export const Audio = {
     this._tone({ type: 'sine', from: 620, dur: 0.08, peak: 0.11 });
   },
 
+  /**
+   * Предупреждение таймера хода: мягкий, приглушённый «пик».
+   * Одинаковая громкость и длительность всегда; minGap 0.5 c страхует
+   * от двойного срабатывания (вызывается раз в секунду из ui.js).
+   */
+  tickWarning() {
+    if (!this.settings || this.settings.sfx === false || !this._canPlay('tick', 0.5)) return;
+    this._tone({ type: 'sine', from: 880, to: 640, dur: 0.09, peak: 0.07 });
+  },
+
   /** Удар кия: отчётливый «тук» — резкая атака, яркий щелчок, телесный низ. */
   strike(power = 0) {
     if (!this._canPlay('strike')) return;

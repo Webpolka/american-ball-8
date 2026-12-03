@@ -129,6 +129,22 @@ export function isOnEight(state, playerIdx = state.currentPlayer) {
   return state.phase === 'play' && g !== null && state.remaining[g].length === 0;
 }
 
+/**
+ * Истечение лимита времени на удар: игрок теряет ход, очередь переходит
+ * сопернику (без фола — ball in hand не назначается; если у пропустившего
+ * ход был «шар в руке», он переходит сопернику вместе с ходом).
+ * Вызывается ТОЛЬКО авторитетной стороной (сервер в online, локальная
+ * игра иначе) ровно один раз на истёкший лимит — см. таймеры game.js /
+ * server/session.js: они снимают дедлайн до повторного вызова.
+ */
+export function applyTurnTimeout(state) {
+  if (state.over) return { ok: false, reason: 'матч завершён' };
+  if (state.pending) return { ok: false, reason: 'матч ждёт решения игрока' };
+  const s = clone(state);
+  s.currentPlayer = 1 - s.currentPlayer;
+  return { ok: true, state: s };
+}
+
 // ────────────────────────── проверка удара ──────────────────────────
 
 /**
