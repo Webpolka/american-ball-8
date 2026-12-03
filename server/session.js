@@ -32,11 +32,13 @@ import {
 import { computeAimPath, firstHit } from '../js/aim.js';
 import { makeLevel, mulberry32 } from '../js/eightball/table.js';
 import {
-  createMatch, applyShot, canPlaceCue, placeCue, spotEight,
+  createMatch, applyShot, applyTurnTimeout, canPlaceCue, placeCue, spotEight,
   resolveBreakEight, resolveBreakFoul, chooseGroup, legalObjectBalls,
 } from '../js/eightball/rules.js';
 
 const MAX_STEPS = 60 * 60 * 2; // предохранитель: 2 минуты игрового времени
+/** Лимит времени на удар — единый с клиентским HUD (js/eightball/game.js). */
+export const TURN_LIMIT_MS = 60_000;
 
 /** Очевидный удар по геометрии прицела ДО удара (та же логика, что в game.js). */
 function computeCall(world, angle) {
@@ -73,6 +75,41 @@ export class RoomSession {
     this.match = createMatch();
     this.shotInProgress = false;
     this.shotSeq = 0; // уникальный shotId каждого удара (растёт монотонно)
+    // Авторитетный таймер хода: сервер — единственный источник истины по
+    // времени. Дедлайн взводится на каждый ход (разбой/после удара/после
+    // решения); истечение → applyTurnTimeout() (ровно один переход хода).
+    this.turnDeadline = Date.now() + TURN_LIMIT_MS;
+  }
+
+  /** Взвести дедлайн хода заново (полный лимит для текущего игрока). */
+  armTurnTimer() {
+    this.turnDeadline = Date.now() + TURN_LIMIT_MS;
+  }
+
+  /**
+   * Проверка и применение истечения лимита хода. Вызывается периодически
+   * менеджером комнат. Защита от повторной обработки: после применения
+   * дедлайн снят и взводится заново ТОЛЬКО на новый ход — один лимит не
+   * может вызвать два перехода.
+   * @returns {{ ok: boolean, reason?: string }}
+   */
+  applyTurnTimeout(now = Date.now()) {
+    if (this.turnDeadline == null) {
+      return { ok: false, reason: 'таймер хода не активен' };
+    }
+    if (now < this.turnDeadline) {
+      return { ok: false, reason: 'лимит времени не истёк' };
+    }
+    this.turnDeadline = null; // one-shot: снят до любых последующих проверок
+    if (this.shotInProgress) return { ok: false, reason: 'идёт удар' };
+    if (this.match.pending || this.match.over) {
+      return { ok: false, reason: 'таймер не применим (решение/матч завершён)' };
+    }
+    const res = applyTurnTimeout(this.match);
+    if (!res.ok) return res;
+    this.match = res.state;
+    this.armTurnTimer(); // ход соперника — новый полный лимит
+    return { ok: true };
   }
 
   /** Объектные шары для проверок размещения (как game.js _objectBalls). */
@@ -198,6 +235,9 @@ export class RoomSession {
     this.match = state;
     this.strokes = (this.strokes ?? 0) + 1;
     if (this.match.eightSpotted) this._respotEight();
+    // новый ход (у того же или соперника) — новый полный лимит времени;
+    // pending (решение) и завершённый матч таймер не взводят
+    if (!this.match.pending && !this.match.over) this.armTurnTimer();
     return { ok: true, shotId, result, report };
   }
 
@@ -267,6 +307,7 @@ export class RoomSession {
     if (!res.ok) return { ok: false, reason: res.reason ?? 'решение отклонено' };
     this.match = res.state;
     if (this.match.eightSpotted) this._respotEight();
+    if (!this.match.pending && !this.match.over) this.armTurnTimer();
     return { ok: true };
   }
 
@@ -276,12 +317,18 @@ export class RoomSession {
    *   применяют его ПОСЛЕ завершения локального реплея этого shotId.
    */
   syncPayload(shotId = null, lastResult = null) {
+    // синхронизированное оставшееся время хода: клиенты показывают его
+    // и дорасчитывают локально; решение об истечении — ТОЛЬКО сервер
+    const turn = (this.turnDeadline != null && !this.match.pending && !this.match.over)
+      ? { remainingMs: Math.max(0, this.turnDeadline - Date.now()) }
+      : null;
     return {
       type: 'state:sync',
       shotId,
       match: structuredClone(this.match),
       balls: fullSnapshot(this.world),
       lastResult,
+      turn,
     };
   }
 }

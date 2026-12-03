@@ -182,32 +182,103 @@ sync_web() {
   log "Статика клиента синхронизирована: $WEB_DIR (download/ не тронут)"
 }
 
+# Найти apksigner на сервере (проверка подписи публикуемого APK).
+find_apksigner_server() {
+  if [ -n "${APK_SIGNER:-}" ] && [ -x "${APK_SIGNER}" ]; then
+    printf '%s' "${APK_SIGNER}"; return 0
+  fi
+  local sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+  if [ -n "$sdk" ] && [ -d "$sdk/build-tools" ]; then
+    find "$sdk/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort | tail -1
+  fi
+}
+
 # Публикация APK: billiard-deploy.sh apk /путь/до/American-Ball-8-vX.Y.Z.apk
-# Файл кладётся в $WEB_DIR/download/ (вне rsync-набора статики), nginx
-# раздаёт его с MIME application/vnd.android.package-archive.
+#
+# Публикуются ТОЛЬКО release APK с валидной подписью:
+#   - имя строго American-Ball-8-v<версия>.apk (debug — отказ, не предупреждение);
+#   - подпись проверяется apksigner (если подписи нет/битая — отказ);
+#   - debug-сертификат (если debug.keystore есть на сервере) — отказ;
+#   - пин сертификата: APK_EXPECTED_CERT_SHA256 (если задан) должен совпасть.
+# Рядом с APK публикуется download/latest.json (атомарно) — его читает
+# install.html; nginx отдаёт его с no-store, APK — с вечным кэшем.
 sync_apk() {
   local src="${1:-}"
   [ -n "$src" ] || die "Укажи файл: sudo bash $0 apk /путь/American-Ball-8-vX.Y.Z.apk"
   [ -f "$src" ] || die "Файл не найден: $src"
   local base; base="$(basename "$src")"
+
+  # Имя задаёт версию для latest.json — отступать нельзя.
   case "$base" in
     American-Ball-8-v*.apk) : ;;
-    *)
-      warn "Имя '$base' не по шаблону American-Ball-8-v<версия>.apk —"
-      warn "публикуй версионированный файл (см. scripts/build-android.sh)."
-      ;;
+    *) die "Имя '$base' не по шаблону American-Ball-8-v<версия>.apk
+Пересобери через scripts/build-android.sh release (версия берётся из package.json)." ;;
   esac
+  # Debug-сборки не публикуются вовсе (не «предупреждаем», а отказываем).
   case "$base" in
-    *debug*) warn "'$base' — DEBUG-сборка: для игроков выпускай release (подписанный)." ;;
+    *debug*|*unsigned*) die "'$base' — debug/unsigned сборка: публикация запрещена.
+Собери release: scripts/build-android.sh release (нужен keystore, см. аудит signing)." ;;
   esac
+
+  # Подпись: только apksigner (v1+v2+v3), не по имени файла.
+  local signer; signer="$(find_apksigner_server)"
+  [ -n "$signer" ] || die "apksigner не найден. Установи Android build-tools на сервер
+или укажи путь: APK_SIGNER=/путь/apksigner (или ANDROID_SDK_ROOT=...)"
+  local verify_out
+  if ! verify_out="$("$signer" verify --print-certs "$src" 2>&1)"; then
+    die "apksigner verify провален для '$base' — APK не подписан или подпись битая:
+${verify_out##*$'\n'*}"
+  fi
+  local cert_sha
+  cert_sha="$(printf '%s\n' "$verify_out" \
+    | awk '/certificate SHA-256 digest: /{print $NF; exit}')"
+  [ -n "$cert_sha" ] || die "Не удалось извлечь SHA-256 сертификата из apksigner"
+
+  # Debug-сертификат (если debug.keystore есть на этом сервере) — отказ.
+  local debug_ks="$HOME/.android/debug.keystore"
+  if [ -f "$debug_ks" ] && [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/keytool" ]; then
+    local debug_sha
+    debug_sha="$("$JAVA_HOME/bin/keytool" -list -v -keystore "$debug_ks" \
+      -storepass android 2>/dev/null | awk '/SHA256: /{print $2; exit}')"
+    if [ -n "$debug_sha" ] && [ "$cert_sha" = "$debug_sha" ]; then
+      die "APK подписан DEBUG-сертификатом — публикация запрещена"
+    fi
+  fi
+
+  # Пин release-сертификата: если задан APK_EXPECTED_CERT_SHA256 и не совпал — отказ.
+  if [ -n "${APK_EXPECTED_CERT_SHA256:-}" ] \
+     && [ "${APK_EXPECTED_CERT_SHA256,,}" != "${cert_sha,,}" ]; then
+    die "Сертификат APK не совпадает с ожидаемым (APK_EXPECTED_CERT_SHA256).
+Ожидался: ${APK_EXPECTED_CERT_SHA256}
+В APK:    ${cert_sha}
+Если это плановая смена ключа — обнови APK_EXPECTED_CERT_SHA256 осознанно."
+  fi
+
   mkdir -p "$WEB_DIR/download"
   local dst="$WEB_DIR/download/$base"
   # Копируем во временный файл и переименовываем: частичная загрузка недоступна.
   cp -f "$src" "$dst.part" && mv -f "$dst.part" "$dst"
   chmod 644 "$dst"
-  log "APK опубликован: /download/$base"
-  log "  размер: $(du -h "$dst" | cut -f1), sha256: $(sha256sum "$dst" | awk '{print $1}')"
-  log "  ссылка: https://$DOMAIN/download/$base"
+
+  # latest.json — единственный источник версии/ссылки для install.html.
+  # Атомарная запись (.part -> mv); nginx отдаёт с no-store.
+  local ver size sha
+  ver="${base#American-Ball-8-v}"; ver="${ver%.apk}"
+  size="$(stat -c %s "$dst")"
+  sha="$(sha256sum "$dst" | awk '{print $1}')"
+  cat > "$WEB_DIR/download/latest.json.part" <<EOF
+{"version":"$ver","file":"$base","size":$size,"sha256":"$sha","certSha256":"$cert_sha","publishedAt":"$(date -u +%FT%TZ)"}
+EOF
+  mv -f "$WEB_DIR/download/latest.json.part" "$WEB_DIR/download/latest.json"
+  chmod 644 "$WEB_DIR/download/latest.json"
+
+  log "Release-APK опубликован: /download/$base"
+  log "  размер: $(du -h "$dst" | cut -f1), sha256: $sha"
+  log "  сертификат: $cert_sha${APK_EXPECTED_CERT_SHA256:+ (пин совпал)}"
+  [ -n "${APK_EXPECTED_CERT_SHA256:-}" ] || \
+    log "  подсказка: зафиксируй сертификат — APK_EXPECTED_CERT_SHA256=$cert_sha"
+  log "  latest.json: $(cat "$WEB_DIR/download/latest.json")"
+  log "  ссылка: https://${DOMAIN:-<домен>}/download/$base"
 }
 
 # Обёртка для pm2: в server/main.js авто-старт сравнивает process.argv[1] с именем
@@ -264,14 +335,55 @@ reload_nginx() {
 write_nginx_conf() {
   local dir="/etc/nginx/conf.d"
   [ -d /etc/nginx/sites-available ] && dir=/etc/nginx/sites-available
-  cat > "$dir/$NGINX_CONF_NAME" <<EOF
+  local conf_path="$dir/$NGINX_CONF_NAME"
+
+  # ── Защита HTTPS-конфигурации certbot ──
+  # Шаблон ниже описывает ТОЛЬКО HTTP-блок :80; certbot --nginx после setup
+  # дописывает в живой файл 443-блок и редирект. Перезапись такого файла
+  # шаблоном уничтожит SSL, а issue_ssl при существующем сертификате
+  # пересоздавать конфиг не будет -> сайт останется без HTTPS.
+  # Поэтому: если в живом конфиге есть SSL — останавливаемся с понятной
+  # ошибкой, вместо молчаливой порчи.
+  if [ -f "$conf_path" ] && grep -Eq 'listen[[:space:]][^;]*443|ssl_certificate' "$conf_path"; then
+    die "Существующий конфиг $conf_path содержит HTTPS-настройки certbot,
+а этот шаблон описывает только HTTP :80 — перезапись уничтожит SSL.
+Варианты:
+  1) внести правки (Android UA redirect, latest.json, APK MIME) в живой файл
+     вручную по шаблону из billiard-deploy.sh, затем nginx -t && reload;
+  2) удалить конфиг и прогнать заново:  sudo bash $0 setup  +  sudo bash $0 ssl
+     (кратковременный даунтайм, certbot пересоздаст 443-блок)."
+  fi
+
+  cat > "$conf_path" <<EOF
 # American 8-Ball — $DOMAIN (сгенерировано billiard-deploy.sh)
+#
+# Android phone detection (Android App Delivery): Android + Mobile и НЕ WebView.
+# map-ы объявлены на уровне http (файл инклюдится внутрь http{}) и общие
+# для всех server-блоков (80/443 — certbot допишет их сам).
+map \$http_user_agent \$ua_android { default 0; ~*Android 1; }
+map \$http_user_agent \$ua_mobile  { default 0; ~*Mobile 1; }
+map \$http_user_agent \$ua_webview { default 1; "~*; wv\\)" 0; }
+map "\$ua_android:\$ua_mobile:\$ua_webview" \$android_phone {
+    default 0;
+    "1:1:1" 1;
+}
+
 server {
     listen 80;
     server_name $DOMAIN;
 
     root $WEB_DIR;
     index index.html;
+
+    # Android phone browser -> ТОЛЬКО страница установки приложения.
+    # Точные location: /install.html, /download/*, /ws и ассеты не задеваются.
+    location = / {
+        if (\$android_phone) { return 302 /install.html; }
+    }
+    location = /index.html {
+        if (\$android_phone) { return 302 /install.html; }
+        try_files \$uri =404;
+    }
 
     # статика игрового клиента
     location / {
@@ -285,11 +397,19 @@ server {
         default_type application/manifest+json;
     }
 
-    # APK (download/): корректный MIME для скачивания на Android.
-    # location регулярный — действует только на *.apk, остальное не задевает.
-    location ~* \.apk$ {
+    # latest.json для install.html: всегда свежий (страница читает с no-store,
+    # сервер дублирует запрет кэширования).
+    location = /download/latest.json {
+        default_type application/json;
+        add_header Cache-Control "no-store, must-revalidate" always;
+    }
+
+    # APK: корректный MIME для Android + вечный кэш безопасен, т.к. имя
+    # файла версионированное (American-Ball-8-vX.Y.Z.apk).
+    location ~* ^/download/.*\.apk\$ {
         types { }
         default_type application/vnd.android.package-archive;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
     }
 
     # WebSocket -> Node (pm2: $APP_NAME)

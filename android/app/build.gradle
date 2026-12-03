@@ -27,6 +27,47 @@ def gameVersion = { ->
 }()
 
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+
+// ── Release signing из окружения (секреты в Git не попадают) ──
+// Переменные: APK_KEYSTORE (путь к .jks), APK_KEY_ALIAS,
+// APK_KEYSTORE_PASS (пароль хранилища), APK_KEY_PASS (пароль ключа,
+// опционально — по умолчанию равен паролю хранилища).
+// Если APK_KEYSTORE не задан, конфиг не создаётся (debug-сборка работает
+// как раньше). Release-сборка без подписи ЗАПРЕЩЕНА: см. проверку ниже —
+// никакой «незаметной» сборки unsigned APK.
+def releaseSigning = { ->
+    def ksPath = System.getenv("APK_KEYSTORE") ?: ""
+    if (!ksPath) return null
+    def ksFile = file(ksPath)
+    if (!ksFile.exists()) {
+        throw new GradleException(
+            "APK_KEYSTORE указывает на несуществующий файл: ${ksPath}")
+    }
+    if (!ksFile.canRead()) {
+        throw new GradleException("APK_KEYSTORE не читается: ${ksPath} (проверь права)")
+    }
+    def alias = System.getenv("APK_KEY_ALIAS") ?: ""
+    def storePass = System.getenv("APK_KEYSTORE_PASS") ?: ""
+    def keyPass = System.getenv("APK_KEY_PASS") ?: storePass
+    if (!alias) throw new GradleException(
+        "Задан APK_KEYSTORE, но не задан APK_KEY_ALIAS")
+    if (!storePass) throw new GradleException(
+        "Задан APK_KEYSTORE, но не задан APK_KEYSTORE_PASS")
+    return [file: ksFile, alias: alias, storePass: storePass, keyPass: keyPass]
+}()
+
+// Release-задачи запущены, а signing-конфигурации нет — ошибка конфигурации
+// сборки (до компиляции), а не тихий unsigned-артефакт.
+def releaseRequested = gradle.startParameter.taskNames.any {
+    it.toLowerCase().contains('release')
+}
+if (releaseRequested && releaseSigning == null) {
+    throw new GradleException(
+        "Release-сборка без подписи запрещена. Задай переменные окружения " +
+        "APK_KEYSTORE, APK_KEY_ALIAS, APK_KEYSTORE_PASS " +
+        "(например, в android-build.env, он в .gitignore)")
+}
+
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
 def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
@@ -36,6 +77,19 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 android {
     namespace = "net.webpolka.americanball8"
     compileSdk = rootProject.ext.compileSdkVersion
+
+    signingConfigs {
+        release {
+            // Значения только из окружения; сюда не пишем ничего в коде.
+            if (releaseSigning != null) {
+                storeFile releaseSigning.file
+                storePassword releaseSigning.storePass
+                keyAlias releaseSigning.alias
+                keyPassword releaseSigning.keyPass
+            }
+        }
+    }
+
     defaultConfig {
         applicationId "net.webpolka.americanball8"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -52,6 +106,11 @@ android {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Подписываем, только если конфиг есть; release без env уже
+            // запрещён проверкой выше — сюда попадаем лишь с валидным конфигом.
+            if (releaseSigning != null) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

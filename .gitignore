@@ -20,3 +20,8 @@ android/build/
 android/app/build/
 android/capacitor-cordova-android-plugins/
 American-Ball-8.apk
+
+# Android release signing — ключи и секреты в Git никогда
+*.jks
+*.keystore
+keystore.properties

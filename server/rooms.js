@@ -77,6 +77,7 @@ export class RoomManager {
     sweepIntervalMs = SWEEP_INTERVAL_MS,
     heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS,
     heartbeatSilenceMs = HEARTBEAT_SILENCE_MS,
+    turnCheckIntervalMs = 500,
   } = {}) {
     /** все подключённые игроки: id → player */
     this.players = new Map();
@@ -90,6 +91,10 @@ export class RoomManager {
     this.heartbeatSilenceMs = heartbeatSilenceMs;
     this._heartbeatTimer = setInterval(() => this._heartbeat(), heartbeatIntervalMs);
     this._heartbeatTimer.unref?.();
+    // таймеры хода: сервер — авторитет времени; периодическая проверка
+    // дедлайнов всех живых партий (истечение → ровно один переход хода)
+    this._turnCheckTimer = setInterval(() => this._checkTurnTimeouts(), turnCheckIntervalMs);
+    this._turnCheckTimer.unref?.();
   }
 
   /** Остановить фоновые таймеры (для тестов и корректного закрытия). */
@@ -98,6 +103,32 @@ export class RoomManager {
     this._sweepTimer = null;
     if (this._heartbeatTimer) clearInterval(this._heartbeatTimer);
     this._heartbeatTimer = null;
+    if (this._turnCheckTimer) clearInterval(this._turnCheckTimer);
+    this._turnCheckTimer = null;
+  }
+
+  /**
+   * Один проход проверки таймеров хода: для каждой живой партии —
+   * applyTurnTimeout() сессии (one-shot внутри); при истечении обоим
+   * игрокам уходит авторитетный state:sync с пометкой turnTimeout.
+   */
+  _checkTurnTimeouts() {
+    for (const room of this.rooms.values()) {
+      if (room.status !== ROOM_STATUS.PLAYING || !room.session) continue;
+      if (room.pause) continue; // пауза: время хода заморожено, истечение не проверяется
+      // защита от «чужих»/устаревших session-объектов: одна ошибка не
+      // должна убивать периодическую проверку всех комнат
+      if (typeof room.session.applyTurnTimeout !== 'function') continue;
+      let res;
+      try {
+        res = room.session.applyTurnTimeout();
+      } catch {
+        continue;
+      }
+      if (res.ok) {
+        this._broadcast(room, room.session.syncPayload(null, { turnTimeout: true }));
+      }
+    }
   }
 
   /**
@@ -176,6 +207,7 @@ export class RoomManager {
   _concludeMatch(room, session, shotId = null) {
     const over = session.match.over;
     if (!over) return;
+    room.pause = null; // матч завершён — пауза снята
     if (room.status !== ROOM_STATUS.FINISHED) {
       this.markFinished(room);
       this._addSeriesPoint(room, over.winner);
@@ -362,6 +394,12 @@ export class RoomManager {
         return this._onShot(player, msg);
       case MSG.CUE_PLACE:
         return this._onCuePlace(player, msg);
+      case MSG.CUE_MOVE:
+        return this._onCueMove(player, msg);
+      case MSG.AIM:
+        return this._onAim(player, msg);
+      case MSG.PAUSE:
+        return this._onPause(player, msg);
       case MSG.DECISION:
         return this._onDecision(player, msg);
       case MSG.REMATCH_OFFER:
@@ -437,6 +475,7 @@ export class RoomManager {
       // игроков, а не к сторонам стола; реванши счёт сохраняют
       series: new Map(),
       rematch: null,            // { by: playerId } — предложение реванша
+      pause: null,              // { by: playerId, at } — единая пауза матча
     });
     player.roomId = code;
     player.index = 0;
@@ -517,6 +556,7 @@ export class RoomManager {
   _startMatch(room) {
     const seed = randomInt(0x100000000); // uint32 — как startMatch(seed) клиента
     room.session = new RoomSession(seed);
+    room.pause = null; // новая партия — пауза не наследуется
     const roster = room.players.map((p) => ({ id: p.id, name: p.name, index: p.index }));
     this._broadcast(room, {
       type: MSG.MATCH_START,
@@ -623,6 +663,112 @@ export class RoomManager {
   }
 
   /**
+   * Прицеливание игрока на ходу (aim): сервер проверяет принадлежность
+   * данных игровой сессии и игроку (матч идёт, sender — текущий игрок),
+   * нормализует значения и релеит только сопернику. Сообщения частые
+   * (~20 Гц, throttle на клиенте): некорректные/несвоевременные тихо
+   * игнорируются — без error, «гасящего» соединение.
+   */
+  /**
+   * Перетаскивание битка (ball in hand): релей живой позиции курсора
+   * сопернику. Шлёт только игрок на ходу в живой партии с активным
+   * ball in hand; координаты валидируются и клампятся в пределы стола.
+   * Частоту ограничивает клиент (throttle ~20 Гц), некорректные кадры
+   * тихо игнорируются — как у aim.
+   */
+  _onCueMove(player, msg) {
+    this._room(player, (room) => {
+      const session = room.session;
+      if (room.status !== ROOM_STATUS.PLAYING || !session?.match) return;
+      const { match } = session;
+      if (match.over || match.pending) return;
+      // позицию курсора шлёт только игрок, чей сейчас ход, с активным ball in hand
+      if (match.currentPlayer !== player.index) return;
+      if (match.ballInHand == null) return;
+      const opponent = room.players.find((p) => p.id !== player.id);
+      if (!opponent) return;
+      const x = msg.x, y = msg.y;
+      if (typeof x !== 'number' || typeof y !== 'number'
+          || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      this._send(opponent, {
+        type: MSG.CUE_MOVE,
+        // sanity-кламп в design-канву 1280×720 (стол 240..1040 × 160..560):
+        // мусор не пропускаем, точную валидацию делает canPlaceCue при
+        // подтверждении позиции
+        x: Math.max(0, Math.min(1280, x)),
+        y: Math.max(0, Math.min(720, y)),
+      });
+    });
+  }
+
+  _onAim(player, msg) {
+    this._room(player, (room) => {
+      const session = room.session;
+      if (room.status !== ROOM_STATUS.PLAYING || !session?.match) return;
+      const { match } = session;
+      if (match.over || match.pending) return;
+      // прицеливание шлёт только игрок, чей сейчас ход
+      if (match.currentPlayer !== player.index) return;
+      const opponent = room.players.find((p) => p.id !== player.id);
+      if (!opponent) return;
+      if (msg.active === false) {
+        this._send(opponent, { type: MSG.AIM, active: false });
+        return;
+      }
+      const angle = msg.angle;
+      if (typeof angle !== 'number' || !Number.isFinite(angle)) return;
+      let power = msg.power;
+      if (typeof power !== 'number' || !Number.isFinite(power)) power = 0;
+      power = Math.max(0, Math.min(1, power));
+      this._send(opponent, { type: MSG.AIM, angle, power, active: true });
+    });
+  }
+
+  /**
+   * Пауза матча (pause/resume): сервер — источник истины, состояние паузы
+   * ЕДИНОЕ для обеих сторон. Идемпотентно: повторные и одновременные
+   * запросы не меняют состояние и не рассылаются повторно — рассинхронизация
+   * исключена. На паузе дедлайн хода «заморожен» (проверка истечения
+   * пропускается), на возобновлении сдвигается на длительность паузы —
+   * оставшееся время хода сохраняется. Пауза во время удара (шары в
+   * движении) игнорируется: реплей должен доиграться у обоих.
+   */
+  _onPause(player, msg) {
+    this._room(player, (room) => {
+      const session = room.session;
+      if (!session?.match || session.match.over) return;
+      if (session.shotInProgress) return; // шары в движении — пауза неприменима
+      const action = msg.action;
+      const now = Date.now();
+      const turnPayload = () => {
+        const live = session.turnDeadline != null
+          && !session.match.pending && !session.match.over;
+        return live
+          ? { remainingMs: Math.max(0, session.turnDeadline - now) }
+          : null;
+      };
+      if (action === 'pause') {
+        if (room.pause) return; // уже на паузе — идемпотентно
+        room.pause = { by: player.id, at: now };
+        this._broadcast(room, {
+          type: MSG.PAUSE, paused: true, by: player.index, turn: turnPayload(),
+        });
+        return;
+      }
+      if (action === 'resume') {
+        if (!room.pause) return; // паузы нет — идемпотентно
+        // оставшееся время хода сохраняется: дедлайн сдвигается на паузу
+        session.turnDeadline += now - room.pause.at;
+        room.pause = null;
+        this._broadcast(room, {
+          type: MSG.PAUSE, paused: false, by: player.index, turn: turnPayload(),
+        });
+        return;
+      }
+    });
+  }
+
+  /**
    * Решение pending-ситуации (8-я на разбое, фол разбоя, выбор группы).
    * 'rerack' — полная новая расстановка (новый seed, match:restart).
    */
@@ -642,6 +788,7 @@ export class RoomManager {
       if (res.rerack) {
         // переигровка разбоя: новая сессия с новым seed
         room.session = new RoomSession(randomInt(0x100000000));
+        room.pause = null; // новая партия — пауза не наследуется
         this._broadcast(room, { type: MSG.MATCH_RESTART, seed: room.session.seed });
         this._broadcast(room, room.session.syncPayload());
         return;
