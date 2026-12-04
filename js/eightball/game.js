@@ -497,16 +497,17 @@ export class EightBallGame {
 
     // На таче мышь не должна перебивать вращение джойстиком: если
     // активен сенсорный регулятор, мышиный ввод игнорируется.
+    const aimLocked = this.pullOrigin !== null;
     const touchSteering = !!(input?.stick?.left?.id != null
       || input?.stick?.right?.id != null || input?.charging);
-    if (input.mouse.moved && input.mouse.inside && !touchSteering) {
+    if (input.mouse.moved && input.mouse.inside && !touchSteering && !aimLocked) {
       const dx = input.mouse.x - cue.x, dy = input.mouse.y - cue.y;
       if (Math.hypot(dx, dy) > 1) this.aim.angle = Math.atan2(dy, dx);
       input.mouse.moved = false;
     }
 
     const ls = input.stick?.left;
-    if (ls && ls.id !== null) {
+    if (!aimLocked && ls && ls.id !== null) {
       const mag = Math.min(1, Math.hypot(ls.dx, ls.dy) / (ls.r ?? 60));
       if (mag > STICK_DEAD) {
         const desired = Math.atan2(ls.dy, ls.dx);
@@ -520,8 +521,10 @@ export class EightBallGame {
 
     const keys = input.keys;
     const rot = (keys.has('ShiftLeft') || keys.has('ShiftRight')) ? 0.4 : 2.2;
-    if (keys.has('ArrowLeft')) this.aim.angle -= rot * frameDt;
-    if (keys.has('ArrowRight')) this.aim.angle += rot * frameDt;
+    if (!aimLocked) {
+      if (keys.has('ArrowLeft')) this.aim.angle -= rot * frameDt;
+      if (keys.has('ArrowRight')) this.aim.angle += rot * frameDt;
+    }
     if (keys.has('ArrowUp')) this.aim.power = Math.min(1, this.aim.power + 0.7 * frameDt);
     if (keys.has('ArrowDown')) this.aim.power = Math.max(0, this.aim.power - 0.7 * frameDt);
   }

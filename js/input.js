@@ -322,10 +322,11 @@ export const Input = {
   /** Потеря фокуса окна: отмена заряда, сброс джойстиков и клавиш. */
   handleBlur() {
     if (this.isTouchGuarded()) return;
+    const hadPress = this.press !== null;
     this.press = null;
     this.pressMoved = false;
     this.pressConsumed = false;
-    if (this.charging) {
+    if (this.charging || hadPress) {
       this.charging = false;
       this.handlers.chargeCancel?.();
     }
@@ -343,10 +344,11 @@ export const Input = {
   handleWindowLeave() {
     if (this.isTouchGuarded()) return;
     this.mouse.inside = false;
+    const hadPress = this.press !== null;
     this.press = null;
     this.pressMoved = false;
     this.pressConsumed = false;
-    if (this.charging) {
+    if (this.charging || hadPress) {
       this.charging = false;
       this.handlers.chargeCancel?.();
     }

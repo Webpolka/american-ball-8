@@ -293,6 +293,13 @@ function tickFromTimer() {
 }
 
 function tick(now) {
+  if (activeGame && activeGame._resetLoopTimer) {
+    activeGame._resetLoopTimer = false;
+    last = now;
+    if (document.hidden) Renderer.invalidate();
+    else Renderer.render(activeGame, Input);
+    return;
+  }
   let elapsed = (now - last) / 1000;
   last = now;
   if (elapsed <= 0) return; // тик уже поглощён другим источником

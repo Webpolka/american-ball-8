@@ -28,6 +28,7 @@ export class VsComputerGame extends EightBallGame {
     this.difficulty = difficulty;
     this.botThinkDelay = 0.8; // пауза «раздумий» бота, с
     this._botTimer = 0;
+    this._resetLoopTimer = false;
   }
 
   update(dt, input) {
@@ -67,6 +68,7 @@ export class VsComputerGame extends EightBallGame {
     const shot = chooseShot(this.world, this.match, opts);
     if (!shot) return; // легальных шаров нет (не должно происходить по WPA)
     this.executeShot(shot.angle, shot.power, shot.call);
+    this._resetLoopTimer = true;
   }
 
   /** Размещение битка ботом при ball in hand. */
