@@ -252,7 +252,7 @@ const noNaN = (w) => w.balls.every((b) => Number.isFinite(b.x) && Number.isFinit
   // Захват: d < 26*0.75 = 19.5. Губа: 19.5 <= d < 24.7.
   const pocketTable = {
     cue: { x: 640, y: 350 }, balls: [],
-    table: { points: [{ x: 240, y: 120 }, { x: 1040, y: 120 }, { x: 1040, y: 600 }, { x: 240, y: 600 }], pockets: [{ x: 640, y: 592, r: 26 }] },
+    table: { points: [{ x: 240, y: 120 }, { x: 1040, y: 120 }, { x: 1040, y: 600 }, { x: 240, y: 600 }], pockets: [{ x: 640, y: 592, r: 22 }] },
     friction: 0.8,
   };
   const pocketShot = ({ x, y, vx, vy }) => {
@@ -309,7 +309,7 @@ const noNaN = (w) => w.balls.every((b) => Number.isFinite(b.x) && Number.isFinit
 {
   const pocketTable = {
     cue: { x: 640, y: 350 }, balls: [],
-    table: { points: [{ x: 240, y: 120 }, { x: 1040, y: 120 }, { x: 1040, y: 600 }, { x: 240, y: 600 }], pockets: [{ x: 640, y: 592, r: 26 }] },
+    table: { points: [{ x: 240, y: 120 }, { x: 1040, y: 120 }, { x: 1040, y: 600 }, { x: 240, y: 600 }], pockets: [{ x: 640, y: 592, r: 22 }] },
     friction: 0.8,
   };
   const shot = ({ x, y, vx, vy }) => {

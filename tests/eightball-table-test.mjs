@@ -47,11 +47,11 @@ console.log('1. Стол');
       : (p.x > X1 && p.x < X2 && p.y > Y1 && p.y < Y2)));
   // Шар, катящийся вдоль борта (центр в 14px от линии борта), НЕ входит
   // в зону захвата средней лузы — регрессия «воронки» у борта.
-  const CAP = 26 * 0.75;
+  const CAP = 22 * 0.75;
   const topSide = TABLE.pockets.find((p) => p.x === 640 && p.y < 360);
   const railDist = BALL_RADIUS + Math.abs(topSide.y - Y1); // 14+16=30
   check('E1 средняя луза: шар вдоль борта НЕ попадает в зону захвата',
-    railDist > CAP && railDist > 26,
+    railDist > CAP && railDist > 22,
     `dist=${railDist}, cap=${CAP}`);
 }
 

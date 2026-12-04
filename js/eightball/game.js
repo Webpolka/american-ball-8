@@ -495,7 +495,11 @@ export class EightBallGame {
       return;
     }
 
-    if (input.mouse.moved && input.mouse.inside) {
+    // На таче мышь не должна перебивать вращение джойстиком: если
+    // активен сенсорный регулятор, мышиный ввод игнорируется.
+    const touchSteering = !!(input?.stick?.left?.id != null
+      || input?.stick?.right?.id != null || input?.charging);
+    if (input.mouse.moved && input.mouse.inside && !touchSteering) {
       const dx = input.mouse.x - cue.x, dy = input.mouse.y - cue.y;
       if (Math.hypot(dx, dy) > 1) this.aim.angle = Math.atan2(dy, dx);
       input.mouse.moved = false;
@@ -553,7 +557,9 @@ export class EightBallGame {
 
     // размещение битка: предпросмотр мышью (палец — через canvas-события init)
     if (this.placing) {
-      if (input?.mouse?.moved && input.mouse.inside) {
+      const touchSteering = !!(input?.stick?.left?.id != null
+        || input?.stick?.right?.id != null || input?.charging);
+      if (input?.mouse?.moved && input.mouse.inside && !touchSteering) {
         this.previewCue(input.mouse.x, input.mouse.y);
       }
       if (input?.mouse?.moved) input.mouse.moved = false;

@@ -60,6 +60,9 @@ const _normalizeAngle = (a) => {
   return r;
 };
 
+const COARSE_POINTER = (typeof window !== 'undefined' && window.matchMedia)
+  ? window.matchMedia('(pointer: coarse)').matches : false;
+
 export class OnlineGame extends EightBallGame {
   constructor({ client = null, url = DEFAULT_SERVER_URL, playerName = null } = {}) {
     super({ callShot: true, players: ['human', 'remote'] });
@@ -936,7 +939,7 @@ export class OnlineGame extends EightBallGame {
     // джойстик поворота или заряд силы
     const ls = input?.stick?.left;
     const touchAiming = (ls && ls.id !== null) || !!input?.charging;
-    return !!(input?.mouse.inside || touchAiming);
+    return !!(input?.mouse.inside || touchAiming || (COARSE_POINTER && this.isAiming));
   }
 
   /** Исходящий throttle: шлём aim при изменениях, но не чаще 20 Гц. */

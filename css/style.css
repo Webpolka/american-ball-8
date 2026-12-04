@@ -1,3 +1,4 @@
+html { background: var(--bg-deep); }
 /* ===== American 8-Ball — стили интерфейса ===== */
 
 :root {
@@ -20,6 +21,7 @@
 ::selection { background: rgba(86, 232, 255, 0.35); }
 
 body {
+  background-color: var(--bg-deep);
   background:
     radial-gradient(ellipse 90% 70% at 20% 10%, rgba(52, 34, 96, 0.35), transparent 60%),
     radial-gradient(ellipse 80% 60% at 85% 90%, rgba(16, 90, 120, 0.28), transparent 60%),

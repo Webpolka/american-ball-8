@@ -23,6 +23,9 @@ export const SLIDER_PAD = 8;      // отступ бегунка от краёв
 export const Input = {
   canvas: null,
   mouse: { x: 640, y: 360, inside: false, moved: false },
+  touchActiveCount: 0,
+  lastTouchEndAt: -Infinity,
+  TOUCH_GRACE_MS: 400,
   keys: new Set(),
   charging: false,
   handlers: {},
@@ -60,14 +63,15 @@ export const Input = {
     // Координаты мыши: canvas-листенер ловит синтетические события без
     // bubbles; оконный — обновляет позицию даже вне canvas (заряд силы
     // продолжается за пределами игрового поля, отпускание не теряется).
-    canvas.addEventListener('mousemove', (e) => this.updatePointer(e));
-    window.addEventListener('mousemove', (e) => this.updatePointer(e));
+    canvas.addEventListener('mousemove', (e) => { if (this.isTouchGuarded()) return; this.updatePointer(e); });
+    window.addEventListener('mousemove', (e) => { if (this.isTouchGuarded()) return; this.updatePointer(e); });
     // при заряде прицел не гасим (оттягивание может выйти за canvas);
     // уход за пределы окна обрабатывает handleWindowLeave
     canvas.addEventListener('mouseleave', () => {
+      if (this.isTouchGuarded()) return;
       if (!this.charging) this.mouse.inside = false;
     });
-    document.documentElement?.addEventListener?.('mouseleave', () => this.handleWindowLeave());
+    document.documentElement?.addEventListener?.('mouseleave', () => { if (this.isTouchGuarded()) return; this.handleWindowLeave(); });
     // потеря фокуса окна — сброс зависшего заряда и клавиш
     window.addEventListener('blur', () => this.handleBlur());
 
@@ -76,6 +80,7 @@ export const Input = {
     // шара/лузы Call Shot; drag в любом месте стола начинает натяжку.
     canvas.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
+      if (this.isTouchGuarded()) return;
       this.updatePointer(e);
       this.press = { x: this.mouse.x, y: this.mouse.y };
       this.pressMoved = false;
@@ -83,6 +88,7 @@ export const Input = {
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button !== 0) return;
+      if (this.isTouchGuarded()) return;
       const click = this.press && !this.pressMoved && !this.pressConsumed;
       this.press = null;
       this.pressMoved = false;
@@ -97,6 +103,7 @@ export const Input = {
     });
     // ПКМ — отмена заряда
     canvas.addEventListener('contextmenu', (e) => {
+      if (this.isTouchGuarded()) return;
       e.preventDefault();
       this.press = null;
       this.pressMoved = false;
@@ -107,8 +114,28 @@ export const Input = {
     // Прямые касания игрового поля на сенсорных экранах ничего не делают:
     // подавляем эмуляцию мыши (прицел теперь только через джойстики).
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch') e.preventDefault();
+      if (e.pointerType === 'touch') {
+        this.mouse.inside = false;
+        this.mouse.moved = false;
+        e.preventDefault();
+      }
     });
+
+    // Глобальный учёт активных касаний: эмулированные мышиные события,
+    // которые браузер может генерировать поверх touch, не должны менять
+    // состояние мыши/прицела на мобильных устройствах.
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') this.touchActiveCount++;
+    }, true);
+    const touchEnd = (e) => {
+      if (e.pointerType !== 'touch') return;
+      this.touchActiveCount = Math.max(0, this.touchActiveCount - 1);
+      this.lastTouchEndAt = performance.now();
+      this.mouse.inside = false;
+      this.mouse.moved = false;
+    };
+    window.addEventListener('pointerup', touchEnd, true);
+    window.addEventListener('pointercancel', touchEnd, true);
 
     window.addEventListener('keydown', (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -261,8 +288,14 @@ export const Input = {
     };
   },
 
+  isTouchGuarded() {
+    return this.touchActiveCount > 0
+      || (performance.now() - this.lastTouchEndAt) < this.TOUCH_GRACE_MS;
+  },
+
   /** Пересчёт координат указателя в дизайн-пространство 1280×720. */
   updatePointer(e) {
+    if (this.isTouchGuarded()) return;
     const p = this.designFromClient(e.clientX, e.clientY);
     this.mouse.x = p.x;
     this.mouse.y = p.y;
@@ -288,6 +321,7 @@ export const Input = {
 
   /** Потеря фокуса окна: отмена заряда, сброс джойстиков и клавиш. */
   handleBlur() {
+    if (this.isTouchGuarded()) return;
     this.press = null;
     this.pressMoved = false;
     this.pressConsumed = false;
@@ -307,6 +341,7 @@ export const Input = {
 
   /** Уход мыши за пределы окна: гасим прицел и снимаем заряд. */
   handleWindowLeave() {
+    if (this.isTouchGuarded()) return;
     this.mouse.inside = false;
     this.press = null;
     this.pressMoved = false;

@@ -49,6 +49,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         // Экран не гаснет во время игры.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         // Рисуем под вырезом экрана (чёлка/отверстие камеры) — полный fullscreen.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();

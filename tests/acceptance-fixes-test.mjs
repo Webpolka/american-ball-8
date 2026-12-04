@@ -81,7 +81,7 @@ console.log('F1. Ball in hand: зона захвата луз');
 {
   const s = createMatch();
   s.ballInHand = 'anywhere';
-  const capture = 26 * 0.75; // pocket.r * POCKET_CAPTURE (согласовано с physics)
+  const capture = 22 * 0.75; // pocket.r * POCKET_CAPTURE (согласовано с physics)
   for (let i = 0; i < POCKETS.length; i++) {
     const p = POCKETS[i];
     const inside = { x: p.x + capture - 2, y: p.y };

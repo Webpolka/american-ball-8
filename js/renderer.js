@@ -71,6 +71,9 @@ export function ballStyle8(num) {
   return null;
 }
 
+const COARSE_POINTER = (typeof window !== 'undefined' && window.matchMedia)
+  ? window.matchMedia('(pointer: coarse)').matches : false;
+
 export const Renderer = {
   canvas: null,
   ctx: null,
@@ -838,7 +841,11 @@ export const Renderer = {
     // левый джойстик (поворот) или заряд силы.
     const ls = input?.stick?.left;
     const touchAiming = (ls && ls.id !== null) || !!input?.charging;
-    if (aiming && (input?.mouse.inside || touchAiming)) {
+    // На мобильных устройствах (coarse primary pointer) прицельный луч
+    // остаётся видимым всё время прицеливания — курсора мыши нет, и
+    // снятие пальца с джойстика не должно гасить луч.
+    const mobileAiming = COARSE_POINTER && aiming;
+    if (aiming && (input?.mouse.inside || touchAiming || mobileAiming)) {
       this.renderAiming(ctx, game, cue, input);
     }
 

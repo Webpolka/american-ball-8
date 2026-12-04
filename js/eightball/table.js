@@ -39,11 +39,11 @@ const TABLE_X2 = 1040, TABLE_Y2 = 560;
 // ── Геометрия луз и бортов ──
 // У каждой лузы настоящие устья: борта — раздельные сегменты с разрывами,
 // в разрывах — скошенные губы (jaws), сходящиеся к горловине лузы.
-const CORNER_MOUTH = 56; // от угла поля до носика борта (вдоль каждого борта)
+const CORNER_MOUTH = 48; // от угла поля до носика борта (вдоль каждого борта)
 const CORNER_INSET = 12; // заглубление центра угловой лузы по диагонали
 const MIDDLE_MOUTH = 34; // полуширина устья средней лузы вдоль борта
 const MIDDLE_DEPTH = 16; // центр средней лузы — ЗА линией борта (глубина кармана)
-const JAW_R = 22;        // концы губ — на окружности лузы (радиус меньше pocket.r)
+const JAW_R = 18;        // концы губ — на окружности лузы (радиус меньше pocket.r)
 const JAW_SPREAD = (80 * Math.PI) / 180; // разворот губ от осевой линии лузы
 
 // Лузы. Порядок индексов зафиксирован (POCKET_NAMES, Call Shot, бот):
@@ -58,12 +58,12 @@ export const EIGHTBALL_TABLE = {
     { x: TABLE_X1, y: TABLE_Y2 },
   ],
   pockets: [
-    { x: TABLE_X1 + CORNER_INSET, y: TABLE_Y1 + CORNER_INSET, r: 26 }, // левая верхняя
-    { x: 640, y: TABLE_Y1 - MIDDLE_DEPTH, r: 26 },                     // верхняя средняя
-    { x: TABLE_X2 - CORNER_INSET, y: TABLE_Y1 + CORNER_INSET, r: 26 }, // правая верхняя
-    { x: TABLE_X2 - CORNER_INSET, y: TABLE_Y2 - CORNER_INSET, r: 26 }, // правая нижняя
-    { x: 640, y: TABLE_Y2 + MIDDLE_DEPTH, r: 26 },                     // нижняя средняя
-    { x: TABLE_X1 + CORNER_INSET, y: TABLE_Y2 - CORNER_INSET, r: 26 }, // левая нижняя
+    { x: TABLE_X1 + CORNER_INSET, y: TABLE_Y1 + CORNER_INSET, r: 22 }, // левая верхняя
+    { x: 640, y: TABLE_Y1 - MIDDLE_DEPTH, r: 22 },                     // верхняя средняя
+    { x: TABLE_X2 - CORNER_INSET, y: TABLE_Y1 + CORNER_INSET, r: 22 }, // правая верхняя
+    { x: TABLE_X2 - CORNER_INSET, y: TABLE_Y2 - CORNER_INSET, r: 22 }, // правая нижняя
+    { x: 640, y: TABLE_Y2 + MIDDLE_DEPTH, r: 22 },                     // нижняя средняя
+    { x: TABLE_X1 + CORNER_INSET, y: TABLE_Y2 - CORNER_INSET, r: 22 }, // левая нижняя
   ],
 };
 

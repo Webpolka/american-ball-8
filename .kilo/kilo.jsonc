@@ -1,0 +1,77 @@
+
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "permission": {
+    "read": {
+      "*": "allow",
+      "**/.env": "deny",
+      "**/.env.*": "deny",
+      "**/android-build.env": "deny",
+      "**/.npmrc": "deny",
+      "**/*.jks": "deny",
+      "**/*.keystore": "deny",
+      "**/*.p12": "deny",
+      "**/*.pfx": "deny",
+      "**/*.key": "deny",
+      "**/*.pem": "deny",
+      "**/*.gpg": "deny",
+      "**/*.pgp": "deny",
+      "**/secrets/**": "deny",
+      "**/credentials/**": "deny",
+      "**/private/**": "deny",
+      "**/.ssh/**": "deny",
+      "**/.env.example": "allow"
+    },
+    "edit": {
+      "*": "allow",
+      "**/.env": "deny",
+      "**/.env.*": "deny",
+      "**/android-build.env": "deny",
+      "**/.npmrc": "deny",
+      "**/*.jks": "deny",
+      "**/*.keystore": "deny",
+      "**/*.p12": "deny",
+      "**/*.pfx": "deny",
+      "**/*.key": "deny",
+      "**/*.pem": "deny",
+      "**/*.gpg": "deny",
+      "**/*.pgp": "deny",
+      "**/secrets/**": "deny",
+      "**/credentials/**": "deny",
+      "**/private/**": "deny",
+      "**/.ssh/**": "deny",
+      "dist/**": "deny",
+      "build/**": "deny",
+      "www/**": "deny",
+      "**/.gradle/**": "deny",
+      "**/build/**": "deny",
+      "**/*.apk": "deny",
+      "**/*.aab": "deny",
+      "**/.env.example": "allow"
+    },
+    "write": {
+      "*": "allow",
+      "**/.env": "deny",
+      "**/.env.*": "deny",
+      "**/android-build.env": "deny",
+      "**/*.jks": "deny",
+      "**/*.keystore": "deny",
+      "**/*.p12": "deny",
+      "**/*.pfx": "deny",
+      "**/*.key": "deny",
+      "**/*.pem": "deny",
+      "**/*.gpg": "deny",
+      "**/*.pgp": "deny",
+      "**/secrets/**": "deny",
+      "**/credentials/**": "deny",
+      "dist/**": "deny",
+      "build/**": "deny",
+      "www/**": "deny",
+      "**/*.apk": "deny",
+      "**/*.aab": "deny"
+    },
+    "bash": {
+      "*": "ask"
+    }
+  }
+}

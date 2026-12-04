@@ -112,7 +112,7 @@ const dirOf = (deg) => ({ x: Math.cos(deg * Math.PI / 180), y: Math.sin(deg * Ma
   // точный тест: биток в линию с лузой
   const w2 = createWorld({ ...LEVELS[0], cue: { x: 640, y: 360 }, balls: [{ x: 1000, y: 560 }] });
   const p2 = computeAimPath(w2.balls[0], { x: 0, y: -1 }, w2);
-  const captureR = 26 * POCKET_CAPTURE;
+  const captureR = 22 * POCKET_CAPTURE;
   check('A8 луза: первое препятствие — луза', p2.kind === 'pocket');
   check('A8 луза: конец в зоне захвата (y ≈ 128 + captureR)',
     near(p2.end.y, 128 + captureR, 1), `y=${p2.end.y.toFixed(1)}`);
