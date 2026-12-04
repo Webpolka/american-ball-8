@@ -16,8 +16,8 @@ export const STICK_RADIUS = 60;   // радиус отклонения лево�
 export const STICK_DEAD = 0.18;   // мёртвая зона джойстика (доля радиуса)
 // Макс. скорость вращения прицела, рад/с + нелинейность (точная наводка
 // при малом отклонении, полный диапазон вращения сохраняется)
-export const STICK_ROT_SPEED = 1.1;
-export const STICK_GAMMA = 1.4;
+export const STICK_ROT_SPEED = 0.7;
+export const STICK_GAMMA = 1.6;
 export const SLIDER_PAD = 8;      // отступ бегунка от краёв ползунка, px
 
 export const Input = {

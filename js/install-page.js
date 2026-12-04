@@ -16,7 +16,6 @@ I18n.applyDOM(document);
 document.title = I18n.t('installation.title');
 
 const btnInstall = document.getElementById('btn-install-apk');
-const btnOpen = document.getElementById('btn-open-app');
 const verInfo = document.getElementById('ver-info');
 
 try {
@@ -33,15 +32,6 @@ try {
     : '';
   verInfo.textContent = I18n.t('installation.version', { v: info.version }) + size;
   if (info.sha256) verInfo.title = 'SHA-256: ' + info.sha256;
-  // Кнопка «Открыть приложение»: кастомная схема; работает, когда
-  // APK с intent-filter установлен. Фолбэк — инструкция ниже.
-  if (btnOpen) {
-    btnOpen.hidden = false;
-    btnOpen.addEventListener('click', () => {
-      location.href = 'intent://open#Intent;scheme=americanball8'
-        + ';package=net.webpolka.americanball8;end';
-    });
-  }
 } catch {
   verInfo.textContent = I18n.t('installation.apkNotPublished');
 }

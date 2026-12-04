@@ -101,7 +101,7 @@ move('left', 1, 100 + STICK_RADIUS * Math.SQRT1_2, 400 + STICK_RADIUS * Math.SQR
 step();
 check('J1 полное отклонение: 1.1 рад/с (медленно, плавно)',
   Math.abs(game.aim.angle - (STICK_ROT_SPEED / 60)) < 1e-9
-  && STICK_ROT_SPEED === 1.1,
+  && STICK_ROT_SPEED === 0.7,
   `angle=${game.aim.angle.toFixed(4)} speed=${STICK_ROT_SPEED}`);
 check('J1 полный диапазон вращения достижим (нет пределов угла)',
   STICK_ROT_SPEED > 0);
